@@ -140,19 +140,22 @@ html, body {
   border: 1.5px solid rgba(125, 90, 59, 0.22);
   border-radius: 14px;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  overflow: hidden;
 }
 
 .vol-control-unit {
   display: flex;
   align-items: center;
   gap: 5px;
+  min-width: 0;
 }
 
 .vol-control-unit input[type="range"] {
-  flex: 1;
-  min-width: 48px;
+  flex: 1 1 0;
+  width: 100%;
+  min-width: 0;
   accent-color: var(--herb-green);
   cursor: pointer;
 }
