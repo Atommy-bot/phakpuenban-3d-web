@@ -123,9 +123,7 @@ export class GameController {
   cacheDOM() {
     this.dom = {
       phaseSubtitle: document.getElementById('phase-subtitle'),
-      progressLabel: document.getElementById('progress-label'),
-      progressValue: document.getElementById('progress-value'),
-      progressFill: document.getElementById('progress-bar-fill'),
+      buildCountBadge: document.getElementById('build-count-badge'),
       buildToolbar: document.getElementById('build-toolbar'),
       nextTileImg: document.getElementById('next-tile-img'),
       nextTileName: document.getElementById('next-tile-name'),
@@ -244,7 +242,7 @@ export class GameController {
     this.dom.diceBadge.classList.add('hidden');
 
     this.dom.phaseSubtitle.textContent = `โหมดวางกระดาน (${this.board.maxTiles} ช่อง) — คลิกวางหรือกด "สุ่มสร้างกระดาน"`;
-    this.dom.progressLabel.textContent = 'ความคืบหน้ากระดาน';
+    if (this.dom.buildCountBadge) this.dom.buildCountBadge.textContent = `0/${this.board.maxTiles}`;
     musicPlayer.setLevel(1);
 
     this.dealInitialCards();
@@ -425,9 +423,9 @@ export class GameController {
 
   onBuildChanged({ placedCount, maxTiles, nextDef, isComplete }) {
     if (!isComplete) {
-      this.dom.progressLabel.textContent = 'ความคืบหน้ากระดาน';
-      this.dom.progressValue.textContent = `${placedCount} / ${maxTiles} ช่อง`;
-      this.dom.progressFill.style.width = `${(placedCount / maxTiles) * 100}%`;
+      if (this.dom.buildCountBadge) {
+        this.dom.buildCountBadge.textContent = `${placedCount}/${maxTiles}`;
+      }
       this.dom.btnUndoTile.disabled = placedCount === 0;
 
       if (nextDef) {
@@ -493,12 +491,6 @@ export class GameController {
 
   updatePlayProgress() {
     const total = Math.max(1, this.board.path.length);
-    const p = this.activePlayer;
-    const stepNum = p.tileIndex + 1;
-    this.dom.progressLabel.textContent = this.isMulti ? `${p.name} (${p.score} แต้ม)` : `ตำแหน่ง (${p.score} แต้ม)`;
-    this.dom.progressValue.textContent = `ช่อง ${stepNum} / ${total}`;
-    this.dom.progressFill.style.width = `${(stepNum / total) * 100}%`;
-
     const maxTile = Math.max(...this.players.map((pl) => pl.tileIndex));
     musicPlayer.setLevel(maxTile >= Math.floor(total * 0.7) ? 2 : 1);
   }
@@ -854,9 +846,18 @@ export class GameController {
       this.online?.active && this.interruptActive && p.index === this.online.mySeat && p.index !== this.currentTurn && !p.finished;
 
     this.dom.handCountBadge.textContent = `${p.hand.length}/${this.maxHandSize}`;
+    const tabHerbCount = document.getElementById('tab-herb-count');
+    const tabActCount = document.getElementById('tab-act-count');
+    const handMobileTabs = document.getElementById('hand-mobile-tabs');
+    if (tabHerbCount) tabHerbCount.textContent = `${p.hand.length}/${this.maxHandSize}`;
     this.dom.cardHandList.innerHTML = '';
 
     const hasSpotlight = Boolean(this.spotlightCureType) && isActiveViewer;
+    if (hasSpotlight) {
+      this.setMobileHandTab('herbs');
+    } else if (canOffTurnInterrupt && p.acts.length > 0) {
+      this.setMobileHandTab('acts');
+    }
 
     p.hand.forEach((card, index) => {
       const el = document.createElement('div');
@@ -889,9 +890,18 @@ export class GameController {
     if (this.isMulti) {
       this.dom.actCountBadge.classList.remove('hidden');
       this.dom.actCountBadge.textContent = `🍲 ${p.acts.length}/${MAX_ACTS}`;
+      if (tabActCount) tabActCount.textContent = `${p.acts.length}/${MAX_ACTS}`;
+      if (handMobileTabs) handMobileTabs.classList.remove('hidden');
       this.dom.actHandDivider.classList.toggle('hidden', p.acts.length === 0);
       this.dom.actHandList.classList.toggle('hidden', p.acts.length === 0);
       this.dom.actHandList.innerHTML = '';
+
+      if (p.acts.length === 0) {
+        const emptyMsg = document.createElement('div');
+        emptyMsg.className = 'act-empty-msg';
+        emptyMsg.textContent = 'ยังไม่มีการ์ดอาหาร/แกล้งในมือ (จะได้รับเพิ่มทุก 3 เทิร์น หรือจากช่องลูกหม่อน)';
+        this.dom.actHandList.appendChild(emptyMsg);
+      }
 
       p.acts.forEach((act, idx) => {
         const usableOnTurn =
@@ -931,9 +941,21 @@ export class GameController {
       });
     } else {
       this.dom.actCountBadge.classList.add('hidden');
+      if (handMobileTabs) handMobileTabs.classList.add('hidden');
+      this.setMobileHandTab('herbs');
       this.dom.actHandDivider.classList.add('hidden');
       this.dom.actHandList.classList.add('hidden');
     }
+  }
+
+  setMobileHandTab(tab) {
+    const drawer = this.dom.handDrawer;
+    if (!drawer) return;
+    drawer.dataset.activeTab = tab;
+    const tHerb = document.getElementById('tab-herb-cards');
+    const tAct = document.getElementById('tab-act-cards');
+    if (tHerb) tHerb.classList.toggle('active', tab === 'herbs');
+    if (tAct) tAct.classList.toggle('active', tab === 'acts');
   }
 
   // ==================== HERB CURE LOGIC (+100 POINTS!) ====================

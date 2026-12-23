@@ -872,6 +872,16 @@ async function bootstrap() {
     controller.toggleHand();
   });
 
+  document.getElementById('tab-herb-cards')?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    controller.setMobileHandTab('herbs');
+  });
+
+  document.getElementById('tab-act-cards')?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    controller.setMobileHandTab('acts');
+  });
+
   document.getElementById('btn-follow').addEventListener('click', () => {
     soundFX.playButtonClick();
     if (gameScene.playerMesh?.visible) {

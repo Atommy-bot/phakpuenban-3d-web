@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=8" />
+  <link rel="stylesheet" href="style.css?v=9" />
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
@@ -34,68 +34,75 @@
         <div class="points-pill" id="start-points-pill">💰 0 แต้ม</div>
       </div>
 
-      <h1 class="start-title">บอร์ดเกมสมุนไพรพื้นบ้าน</h1>
-      <p class="start-desc">
-        ปรับขนาดกระดานได้ตามใจ (32–160+ ช่อง) แต่งตัวละครการ์ตูน 3D แข่งกับ AI หรือเพื่อนออนไลน์
-        เก็บแต้มปลดล็อกสกินลูกเต๋าและชุดตัวละคร!
-      </p>
+      <!-- Left / Right wrapper helps landscape phones show full Start Screen without scrolling -->
+      <div class="start-body-grid">
+        <div class="start-col-left">
+          <h1 class="start-title">บอร์ดเกมสมุนไพรพื้นบ้าน</h1>
+          <p class="start-desc">
+            ปรับขนาดกระดานได้ตามใจ (32–160+ ช่อง) แต่งตัวละครการ์ตูน 3D แข่งกับ AI หรือเพื่อนออนไลน์
+            เก็บแต้มปลดล็อกสกินลูกเต๋าและชุดตัวละคร!
+          </p>
 
-      <div class="start-herb-preview">
-        <img src="assets/cards/pak_heaud.png" alt="ผักเฮือด" />
-        <img src="assets/cards/pak_hobhaeb.png" alt="ผักฮอบแฮบ" />
-        <img src="assets/cards/pak_kood.png" alt="ผักกูด" />
-        <img src="assets/cards/pak_chiangda.png" alt="ผักเชียงดา" />
-        <img src="assets/cards/pak_wanpa.png" alt="ผักหวานป่า" />
-        <img src="assets/cards/pak_khae.png" alt="ผักแค" />
-      </div>
-
-      <!-- 2 Main Game Modes: Solo (vs AI) & Online (Pass&Play + Online Room) -->
-      <div class="start-actions">
-        <button id="btn-open-solo" class="start-btn start-btn-play">
-          <span class="start-btn-icon">🎮</span>
-          <span class="start-btn-content">
-            <strong>โหมด Solo</strong>
-            <small>แข่งกับ AI • เลือกขนาดกระดาน & จำนวน AI</small>
-          </span>
-        </button>
-
-        <button id="btn-open-online-hub" class="start-btn start-btn-online">
-          <span class="start-btn-icon">🌐</span>
-          <span class="start-btn-content">
-            <strong>โหมด Online</strong>
-            <small>เล่นหลายคนบนเครื่องเดียว / ออนไลน์ 5 หลัก</small>
-          </span>
-        </button>
-      </div>
-
-      <!-- Secondary Hub Actions: Customize Avatar, Skin Shop, Interactive Tutorial -->
-      <div class="start-sub-actions">
-        <button id="btn-open-customizer" class="sub-action-btn">
-          <span>🎨</span> แต่งตัวละคร 3D
-        </button>
-        <button id="btn-open-shop" class="sub-action-btn">
-          <span>🛍️</span> ร้านสกิน (11 แบบ)
-        </button>
-        <button id="btn-open-tutorial" class="sub-action-btn highlight-tut">
-          <span>🎓</span> ฝึกสอน (ลองเล่นจริง)
-        </button>
-      </div>
-
-      <!-- Start Screen Quick Volume Controls (Music & SFX, synced with Pause Menu) -->
-      <div class="start-volume-bar">
-        <div class="vol-control-unit">
-          <button id="start-btn-music" class="vol-icon-btn active" title="เปิด/ปิดเพลง">🎵</button>
-          <button id="start-music-down" class="vol-step-btn" title="ลดเสียงเพลง">−</button>
-          <input id="start-music-slider" type="range" min="0" max="100" value="55" aria-label="ระดับเสียงเพลง" />
-          <button id="start-music-up" class="vol-step-btn" title="เพิ่มเสียงเพลง">+</button>
-          <span id="start-music-val" class="vol-pct">55%</span>
+          <div class="start-herb-preview">
+            <img src="assets/cards/pak_heaud.png" alt="ผักเฮือด" />
+            <img src="assets/cards/pak_hobhaeb.png" alt="ผักฮอบแฮบ" />
+            <img src="assets/cards/pak_kood.png" alt="ผักกูด" />
+            <img src="assets/cards/pak_chiangda.png" alt="ผักเชียงดา" />
+            <img src="assets/cards/pak_wanpa.png" alt="ผักหวานป่า" />
+            <img src="assets/cards/pak_khae.png" alt="ผักแค" />
+          </div>
         </div>
-        <div class="vol-control-unit">
-          <button id="start-btn-sfx" class="vol-icon-btn active" title="เปิด/ปิดเสียงเอฟเฟกต์">🔊</button>
-          <button id="start-sfx-down" class="vol-step-btn" title="ลดเสียงเกม">−</button>
-          <input id="start-sfx-slider" type="range" min="0" max="100" value="85" aria-label="ระดับเสียงเกม" />
-          <button id="start-sfx-up" class="vol-step-btn" title="เพิ่มเสียงเกม">+</button>
-          <span id="start-sfx-val" class="vol-pct">85%</span>
+
+        <div class="start-col-right">
+          <!-- 2 Main Game Modes: Solo (vs AI) & Online (Pass&Play + Online Room) -->
+          <div class="start-actions">
+            <button id="btn-open-solo" class="start-btn start-btn-play">
+              <span class="start-btn-icon">🎮</span>
+              <span class="start-btn-content">
+                <strong>โหมด Solo</strong>
+                <small>แข่งกับ AI • เลือกขนาดกระดาน & จำนวน AI</small>
+              </span>
+            </button>
+
+            <button id="btn-open-online-hub" class="start-btn start-btn-online">
+              <span class="start-btn-icon">🌐</span>
+              <span class="start-btn-content">
+                <strong>โหมด Online</strong>
+                <small>เล่นหลายคนบนเครื่องเดียว / ออนไลน์ 5 หลัก</small>
+              </span>
+            </button>
+          </div>
+
+          <!-- Secondary Hub Actions: Customize Avatar, Skin Shop, Interactive Tutorial -->
+          <div class="start-sub-actions">
+            <button id="btn-open-customizer" class="sub-action-btn">
+              <span>🎨</span> แต่งตัวละคร 3D
+            </button>
+            <button id="btn-open-shop" class="sub-action-btn">
+              <span>🛍️</span> ร้านสกิน (11 แบบ)
+            </button>
+            <button id="btn-open-tutorial" class="sub-action-btn highlight-tut">
+              <span>🎓</span> ฝึกสอน (ลองเล่นจริง)
+            </button>
+          </div>
+
+          <!-- Start Screen Quick Volume Controls (Music & SFX, synced with Pause Menu) -->
+          <div class="start-volume-bar">
+            <div class="vol-control-unit">
+              <button id="start-btn-music" class="vol-icon-btn active" title="เปิด/ปิดเพลง">🎵</button>
+              <button id="start-music-down" class="vol-step-btn" title="ลดเสียงเพลง">−</button>
+              <input id="start-music-slider" type="range" min="0" max="100" value="55" aria-label="ระดับเสียงเพลง" />
+              <button id="start-music-up" class="vol-step-btn" title="เพิ่มเสียงเพลง">+</button>
+              <span id="start-music-val" class="vol-pct">55%</span>
+            </div>
+            <div class="vol-control-unit">
+              <button id="start-btn-sfx" class="vol-icon-btn active" title="เปิด/ปิดเสียงเอฟเฟกต์">🔊</button>
+              <button id="start-sfx-down" class="vol-step-btn" title="ลดเสียงเกม">−</button>
+              <input id="start-sfx-slider" type="range" min="0" max="100" value="85" aria-label="ระดับเสียงเกม" />
+              <button id="start-sfx-up" class="vol-step-btn" title="เพิ่มเสียงเกม">+</button>
+              <span id="start-sfx-val" class="vol-pct">85%</span>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -317,23 +324,13 @@
     </div>
   </section>
 
-  <!-- ==================== IN-GAME TOP BAR HUD ==================== -->
+  <!-- ==================== IN-GAME TOP BAR HUD (Clean — No Progress Box!) ==================== -->
   <header id="top-hud" class="game-ui hidden">
     <div class="hud-card brand-card">
       <div class="brand-icon">🌿</div>
       <div class="brand-text">
         <h1>บอร์ดเกมสมุนไพร 3D <span id="biome-pill" class="biome-pill">🌲 ป่าล้านนา</span></h1>
         <p id="phase-subtitle">โหมดวางกระดาน</p>
-      </div>
-    </div>
-
-    <div class="hud-card progress-card">
-      <div class="progress-row">
-        <span class="progress-label" id="progress-label">ความคืบหน้ากระดาน</span>
-        <span class="progress-value" id="progress-value">0 / 64 ช่อง</span>
-      </div>
-      <div class="progress-bar-track">
-        <div class="progress-bar-fill" id="progress-bar-fill"></div>
       </div>
     </div>
 
@@ -438,7 +435,7 @@
   <aside id="status-sidebar" class="game-ui hidden">
     <div id="build-toolbar" class="side-panel">
       <div class="panel-title build-title-row">
-        <span>🧱 สร้างเส้นทางกระดาน</span>
+        <span>🧱 สร้างกระดาน <span id="build-count-badge" class="build-count-badge">0/64</span></span>
         <button id="btn-toggle-build-bar" class="mobile-collapse-btn" title="ซ่อน/แสดงแถบสร้างกระดาน">▾ ซ่อน</button>
       </div>
       <div id="build-toolbar-body" class="build-toolbar-body">
@@ -562,17 +559,25 @@
     </button>
   </div>
 
-  <!-- Collapsible Hand Drawer -->
-  <section id="hand-drawer" class="hand-drawer collapsed game-ui hidden">
-    <button id="btn-toggle-hand" class="hand-toggle-tab">
-      <span id="hand-toggle-text">▲ ดูการ์ด</span>
-      <span id="hand-count-badge" class="hand-count-badge">0/5</span>
-      <span id="act-count-badge" class="act-count-badge hidden">🍲 0/3</span>
-    </button>
-    <div class="hand-tray">
-      <div id="card-hand-list" class="card-hand-list"></div>
-      <div id="act-hand-divider" class="hand-divider hidden"></div>
-      <div id="act-hand-list" class="act-hand-list hidden"></div>
+  <!-- Collapsible Hand Drawer (with clean mobile Herb vs Food/Prank tabs!) -->
+  <section id="hand-drawer" class="hand-drawer collapsed game-ui hidden" data-active-tab="herbs">
+    <div class="hand-drawer-head">
+      <button id="btn-toggle-hand" class="hand-toggle-tab">
+        <span id="hand-toggle-text">▲ ดูการ์ด</span>
+        <span id="hand-count-badge" class="hand-count-badge">0/5</span>
+        <span id="act-count-badge" class="act-count-badge hidden">🍲 0/3</span>
+      </button>
+    </div>
+    <div class="hand-tray-shell">
+      <div id="hand-mobile-tabs" class="hand-mobile-tabs hidden">
+        <button id="tab-herb-cards" class="hand-mob-tab active">🌿 การ์ดผัก (<span id="tab-herb-count">0/5</span>)</button>
+        <button id="tab-act-cards" class="hand-mob-tab">🍲 การ์ดอาหาร/แกล้ง (<span id="tab-act-count">0/3</span>)</button>
+      </div>
+      <div class="hand-tray">
+        <div id="card-hand-list" class="card-hand-list"></div>
+        <div id="act-hand-divider" class="hand-divider hidden"></div>
+        <div id="act-hand-list" class="act-hand-list hidden"></div>
+      </div>
     </div>
   </section>
 
@@ -611,6 +616,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=7"></script>
+  <script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>
