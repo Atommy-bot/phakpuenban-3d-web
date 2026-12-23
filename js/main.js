@@ -568,39 +568,84 @@ async function bootstrap() {
     if (e.target === pauseModal) closePause();
   });
 
-  // Music volume slider & mute toggle (YouTube BGM)
+  // Music volume slider & mute toggle (Synced between Start Screen & Pause Menu!)
   const btnMusic = document.getElementById('btn-music');
   const musicVolSlider = document.getElementById('music-volume-slider');
   const musicVolVal = document.getElementById('music-volume-val');
+  const startBtnMusic = document.getElementById('start-btn-music');
+  const startMusicSlider = document.getElementById('start-music-slider');
+  const startMusicVal = document.getElementById('start-music-val');
 
-  btnMusic.addEventListener('click', () => {
+  function syncMusicUI(vol, isPlaying) {
+    musicVolSlider.value = vol;
+    musicVolVal.textContent = `${vol}%`;
+    startMusicSlider.value = vol;
+    startMusicVal.textContent = `${vol}%`;
+
+    btnMusic.innerHTML = isPlaying ? '<span id="music-icon">🎵</span> เพลงเปิด' : '<span id="music-icon">🔇</span> เพลงปิด';
+    btnMusic.classList.toggle('active', isPlaying);
+    startBtnMusic.textContent = isPlaying ? '🎵' : '🔇';
+    startBtnMusic.classList.toggle('active', isPlaying);
+  }
+
+  function applyMusicVolume(val) {
+    const clamped = Math.max(0, Math.min(100, Math.round(val)));
+    if (youtubePlayer.bgmMuted && clamped > 0) youtubePlayer.toggleMute();
+    youtubePlayer.setVolume(clamped);
+    syncMusicUI(clamped, !youtubePlayer.bgmMuted && clamped > 0);
+  }
+
+  const handleToggleMusic = () => {
     const playing = youtubePlayer.toggleMute();
-    btnMusic.innerHTML = playing ? '<span id="music-icon">🎵</span> เพลงเปิด' : '<span id="music-icon">🔇</span> เพลงปิด';
-    btnMusic.classList.toggle('active', playing);
-  });
+    syncMusicUI(youtubePlayer.bgmVolume, playing);
+  };
 
-  musicVolSlider.addEventListener('input', () => {
-    const v = Number(musicVolSlider.value);
-    musicVolVal.textContent = `${v}%`;
-    youtubePlayer.setVolume(v);
-  });
+  btnMusic.addEventListener('click', handleToggleMusic);
+  startBtnMusic.addEventListener('click', handleToggleMusic);
+  musicVolSlider.addEventListener('input', () => applyMusicVolume(Number(musicVolSlider.value)));
+  startMusicSlider.addEventListener('input', () => applyMusicVolume(Number(startMusicSlider.value)));
+  document.getElementById('start-music-down').addEventListener('click', () => applyMusicVolume(youtubePlayer.bgmVolume - 10));
+  document.getElementById('start-music-up').addEventListener('click', () => applyMusicVolume(youtubePlayer.bgmVolume + 10));
 
-  // SFX volume slider & mute toggle
+  // SFX volume slider & mute toggle (Synced between Start Screen & Pause Menu!)
   const btnSound = document.getElementById('btn-sound');
   const sfxVolSlider = document.getElementById('sfx-volume-slider');
   const sfxVolVal = document.getElementById('sfx-volume-val');
+  const startBtnSfx = document.getElementById('start-btn-sfx');
+  const startSfxSlider = document.getElementById('start-sfx-slider');
+  const startSfxVal = document.getElementById('start-sfx-val');
 
-  btnSound.addEventListener('click', () => {
+  function syncSfxUI(pct, isOn) {
+    sfxVolSlider.value = pct;
+    sfxVolVal.textContent = `${pct}%`;
+    startSfxSlider.value = pct;
+    startSfxVal.textContent = `${pct}%`;
+
+    btnSound.innerHTML = isOn ? '<span id="sound-icon">🔊</span> เสียงเกม' : '<span id="sound-icon">🔇</span> ปิดเสียง';
+    startBtnSfx.textContent = isOn ? '🔊' : '🔇';
+    startBtnSfx.classList.toggle('active', isOn);
+  }
+
+  function applySfxVolume(pct) {
+    const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+    if (soundFX.muted && clamped > 0) soundFX.toggleMute();
+    soundFX.setVolume(clamped / 100);
+    syncSfxUI(clamped, !soundFX.muted && clamped > 0);
+    if (clamped > 0) soundFX.playButtonClick();
+  }
+
+  const handleToggleSfx = () => {
     const muted = soundFX.toggleMute();
-    btnSound.innerHTML = muted ? '<span id="sound-icon">🔇</span> ปิดเสียง' : '<span id="sound-icon">🔊</span> เสียงเกม';
+    syncSfxUI(Math.round(soundFX.volume * 100), !muted);
     if (!muted) soundFX.playButtonClick();
-  });
+  };
 
-  sfxVolSlider.addEventListener('input', () => {
-    const v = Number(sfxVolSlider.value);
-    sfxVolVal.textContent = `${v}%`;
-    soundFX.setVolume(v / 100);
-  });
+  btnSound.addEventListener('click', handleToggleSfx);
+  startBtnSfx.addEventListener('click', handleToggleSfx);
+  sfxVolSlider.addEventListener('input', () => applySfxVolume(Number(sfxVolSlider.value)));
+  startSfxSlider.addEventListener('input', () => applySfxVolume(Number(startSfxSlider.value)));
+  document.getElementById('start-sfx-down').addEventListener('click', () => applySfxVolume(Math.round(soundFX.volume * 100) - 10));
+  document.getElementById('start-sfx-up').addEventListener('click', () => applySfxVolume(Math.round(soundFX.volume * 100) + 10));
 
   // Change YouTube BGM Link
   const ytBgmInput = document.getElementById('yt-bgm-input');

@@ -133,6 +133,88 @@ html, body {
   color: #92400e;
 }
 
+.start-volume-bar {
+  margin-top: 14px;
+  padding: 10px 12px;
+  background: #f6f1e4;
+  border: 1.5px solid rgba(125, 90, 59, 0.22);
+  border-radius: 14px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.vol-control-unit {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.vol-control-unit input[type="range"] {
+  flex: 1;
+  min-width: 48px;
+  accent-color: var(--herb-green);
+  cursor: pointer;
+}
+
+.vol-icon-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(125, 90, 59, 0.28);
+  background: #fff;
+  cursor: pointer;
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vol-icon-btn.active {
+  background: var(--herb-mint);
+  border-color: var(--herb-green);
+}
+
+.vol-step-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 1px solid rgba(125, 90, 59, 0.3);
+  background: #fff;
+  color: var(--wood-dark);
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.vol-step-btn:hover {
+  background: var(--herb-green);
+  color: #fff;
+  border-color: var(--herb-green);
+}
+
+.vol-pct {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--wood-dark);
+  min-width: 34px;
+  text-align: right;
+}
+
+@media (max-width: 640px) {
+  .start-volume-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ==================== PRESETS, ONLINE HUB, CUSTOMIZER, SHOP ==================== */
 .preset-row {
   display: flex;

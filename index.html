@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=4" />
+  <link rel="stylesheet" href="style.css?v=5" />
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
@@ -79,6 +79,24 @@
         <button id="btn-open-tutorial" class="sub-action-btn highlight-tut">
           <span>🎓</span> ฝึกสอน (ลองเล่นจริง)
         </button>
+      </div>
+
+      <!-- Start Screen Quick Volume Controls (Music & SFX, synced with Pause Menu) -->
+      <div class="start-volume-bar">
+        <div class="vol-control-unit">
+          <button id="start-btn-music" class="vol-icon-btn active" title="เปิด/ปิดเพลง">🎵</button>
+          <button id="start-music-down" class="vol-step-btn" title="ลดเสียงเพลง">−</button>
+          <input id="start-music-slider" type="range" min="0" max="100" value="55" aria-label="ระดับเสียงเพลง" />
+          <button id="start-music-up" class="vol-step-btn" title="เพิ่มเสียงเพลง">+</button>
+          <span id="start-music-val" class="vol-pct">55%</span>
+        </div>
+        <div class="vol-control-unit">
+          <button id="start-btn-sfx" class="vol-icon-btn active" title="เปิด/ปิดเสียงเอฟเฟกต์">🔊</button>
+          <button id="start-sfx-down" class="vol-step-btn" title="ลดเสียงเกม">−</button>
+          <input id="start-sfx-slider" type="range" min="0" max="100" value="85" aria-label="ระดับเสียงเกม" />
+          <button id="start-sfx-up" class="vol-step-btn" title="เพิ่มเสียงเกม">+</button>
+          <span id="start-sfx-val" class="vol-pct">85%</span>
+        </div>
       </div>
     </div>
   </section>
@@ -573,6 +591,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=4"></script>
+  <script type="module" src="js/main.js?v=5"></script>
 </body>
 </html>
