@@ -29,7 +29,9 @@
 html, body {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   font-family: var(--font-body);
   background: #dce8d5;
   color: #2c241b;
@@ -40,8 +42,17 @@ html, body {
   inset: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   z-index: 1;
   cursor: grab;
+  touch-action: none;
+}
+
+#canvas-container canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  touch-action: none;
 }
 
 #canvas-container.placing {
@@ -56,11 +67,14 @@ html, body {
 .start-screen {
   position: fixed;
   inset: 0;
+  height: 100dvh;
   z-index: 50;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: max(12px, env(safe-area-inset-top)) 14px max(12px, env(safe-area-inset-bottom));
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: radial-gradient(circle at center, rgba(246, 249, 240, 0.45), rgba(34, 52, 34, 0.62));
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
@@ -69,10 +83,14 @@ html, body {
 
 .start-card {
   width: min(94vw, 600px);
+  margin: auto;
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
   background: rgba(255, 252, 244, 0.95);
   border: 2.5px solid var(--wood-light);
   border-radius: 28px;
-  padding: 30px 32px;
+  padding: 24px 28px;
   text-align: center;
   box-shadow: 0 28px 70px rgba(20, 30, 18, 0.36);
 }
@@ -1859,40 +1877,78 @@ html, body {
   gap: 8px;
 }
 
-/* Board YouTube Cinema Widget */
+/* Board YouTube Cinema Widget (Draggable & Resizable) */
 .arena-video-panel {
   position: fixed;
   bottom: 20px;
   left: 16px;
-  z-index: 26;
-  width: 320px;
-  background: rgba(38, 28, 19, 0.94);
+  z-index: 36;
+  width: 340px;
+  min-width: 170px;
+  max-width: min(94vw, 780px);
+  background: rgba(38, 28, 19, 0.95);
   border: 2px solid var(--wood-light);
   border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
+}
+
+.arena-video-panel.interacting {
+  box-shadow: 0 0 0 3px #f5b700, 0 18px 42px rgba(0, 0, 0, 0.5);
+}
+
+.arena-video-panel.interacting iframe {
+  pointer-events: none;
 }
 
 .arena-video-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
   padding: 6px 10px;
   color: #fff7e6;
   font-family: var(--font-display);
   font-size: 12.5px;
-  background: rgba(74, 53, 37, 0.95);
+  background: rgba(74, 53, 37, 0.96);
+  cursor: grab;
+  touch-action: none;
+}
+
+.arena-video-header:active {
+  cursor: grabbing;
+}
+
+.arena-video-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arena-video-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
 }
 
 .mini-vid-btn {
-  width: 24px;
-  height: 24px;
+  width: 25px;
+  height: 25px;
   border-radius: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.14);
   color: #fff;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.mini-vid-btn:hover {
+  background: rgba(245, 183, 0, 0.35);
 }
 
 .arena-video-frame-wrap {
@@ -1906,6 +1962,60 @@ html, body {
   height: 100%;
   border: none;
   display: block;
+}
+
+.arena-video-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 3px 6px 3px 10px;
+  background: rgba(54, 38, 25, 0.98);
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.arena-video-footer-hint {
+  font-size: 10.5px;
+  color: rgba(255, 245, 224, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.arena-video-resize-handle {
+  background: linear-gradient(135deg, #f5b700, #d97706);
+  color: #2c1d10;
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 9px;
+  border-radius: 7px;
+  cursor: nwse-resize;
+  touch-action: none;
+  white-space: nowrap;
+  flex-shrink: 0;
+  user-select: none;
+}
+
+/* Hide hand drawer during build mode so it never overlaps mobile build controls */
+body.phase-build #hand-drawer {
+  display: none !important;
+}
+
+.build-title-row {
+  justify-content: space-between;
+}
+
+.mobile-collapse-btn,
+.mobile-only-btn,
+.mobile-status-pill {
+  display: none;
+}
+
+.secondary-btn.active-paint {
+  background: #fef3c7;
+  border-color: #f59e0b;
+  color: #92400e;
+  font-weight: 700;
 }
 
 .cure-prompt-timer {
@@ -2302,8 +2412,9 @@ body.hand-open .dice-result-badge {
   box-shadow: 0 24px 60px rgba(20, 12, 6, 0.42);
   padding: 24px 26px;
   max-width: 94vw;
-  max-height: 90vh;
+  max-height: 90dvh;
   overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .choice-modal-box {
@@ -2528,57 +2639,335 @@ kbd {
   display: none !important;
 }
 
-/* Responsive tweaks */
+/* Responsive tweaks — Mobile Chrome First! */
+@media (max-width: 820px), (max-height: 750px) {
+  .start-screen {
+    padding: max(8px, env(safe-area-inset-top)) 10px max(8px, env(safe-area-inset-bottom));
+  }
+  .start-card {
+    padding: 14px 14px 12px;
+    border-radius: 20px;
+    max-height: calc(100dvh - 16px);
+  }
+  .start-top-row {
+    margin-bottom: 6px;
+  }
+  .start-badge {
+    padding: 3px 10px;
+    font-size: 11.5px;
+    margin-bottom: 0;
+  }
+  .points-pill {
+    padding: 3px 10px;
+    font-size: 12px;
+  }
+  .start-title {
+    font-size: 21px;
+    margin-bottom: 4px;
+  }
+  .start-desc {
+    font-size: 12.5px;
+    line-height: 1.4;
+    margin-bottom: 10px;
+  }
+  .start-herb-preview {
+    gap: 5px;
+    margin-bottom: 12px;
+  }
+  .start-herb-preview img {
+    width: 42px;
+    height: 58px;
+    border-radius: 7px;
+  }
+  .start-actions {
+    gap: 8px;
+  }
+  .start-btn {
+    padding: 10px 12px;
+    border-radius: 14px;
+    gap: 10px;
+  }
+  .start-btn-icon {
+    font-size: 22px;
+  }
+  .start-btn-content strong {
+    font-size: 16px;
+  }
+  .start-btn-content small {
+    font-size: 11px;
+  }
+  .start-sub-actions {
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .sub-action-btn {
+    padding: 8px 6px;
+    font-size: 11.5px;
+    border-radius: 10px;
+    gap: 3px;
+  }
+  .start-volume-bar {
+    margin-top: 9px;
+    padding: 7px 9px;
+    gap: 7px;
+    border-radius: 12px;
+  }
+  .vol-icon-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+  }
+  .vol-step-btn {
+    width: 22px;
+    height: 22px;
+    font-size: 14px;
+  }
+  .vol-pct {
+    font-size: 11px;
+    min-width: 30px;
+  }
+}
+
 @media (max-width: 820px) {
   .start-actions {
     grid-template-columns: 1fr;
   }
-  .start-herb-preview img {
-    width: 46px;
-    height: 66px;
-  }
   .tut-herbs-grid {
     grid-template-columns: 1fr;
   }
+
+  /* Slim 1-row Top HUD on Mobile (~44px tall so 3D board is wide open!) */
   #top-hud {
-    flex-wrap: wrap;
-    top: 8px;
-    left: 8px;
-    right: 8px;
+    top: max(6px, env(safe-area-inset-top));
+    left: 6px;
+    right: 6px;
+    gap: 6px;
+    flex-wrap: nowrap;
+  }
+  .hud-card {
+    padding: 6px 9px;
+    border-radius: 12px;
+  }
+  .brand-card {
+    padding: 5px 8px;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+  .brand-icon {
+    width: 28px;
+    height: 28px;
+    font-size: 16px;
+    border-radius: 8px;
+  }
+  .brand-text h1 {
+    font-size: 0;
+    line-height: 0;
+  }
+  .brand-text h1 .biome-pill {
+    font-size: 11px;
+    margin-left: 0;
+    padding: 2px 7px;
+  }
+  .brand-text p {
+    display: none;
+  }
+  .progress-card {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 6px 10px;
+  }
+  .progress-row {
+    font-size: 11.5px;
+    margin-bottom: 3px;
+  }
+  .progress-label {
+    display: none;
+  }
+  .progress-bar-track {
+    height: 6px;
+  }
+  .pause-main-btn {
+    padding: 7px 11px;
+    font-size: 12.5px;
+    border-radius: 11px;
   }
   .btn-label {
     display: none;
   }
-  .progress-card {
-    order: 3;
-    flex: 1 1 100%;
-    min-width: 0;
-  }
-  #status-sidebar {
-    top: 136px;
+
+  /* MOBILE BUILD MODE: Compact Bottom Dock (leaves >80% of 3D grid open!) */
+  body.phase-build #status-sidebar {
+    top: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
     left: 8px;
-    width: 220px;
+    right: 8px;
+    width: auto;
+    z-index: 28;
   }
+  body.phase-build #build-toolbar {
+    padding: 8px 10px;
+    border-radius: 16px;
+  }
+  .mobile-collapse-btn {
+    display: inline-flex;
+    align-items: center;
+    background: rgba(125, 90, 59, 0.14);
+    border: 1px solid rgba(125, 90, 59, 0.28);
+    border-radius: 8px;
+    padding: 2px 9px;
+    font-family: var(--font-display);
+    font-size: 11.5px;
+    color: var(--wood-dark);
+    cursor: pointer;
+  }
+  .mobile-only-btn {
+    display: block;
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+  #build-toolbar.mobile-collapsed .build-toolbar-body {
+    display: none;
+  }
+  #build-toolbar.mobile-collapsed .panel-title {
+    margin-bottom: 0;
+  }
+  body.phase-build .panel-title {
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+  body.phase-build .next-tile-preview {
+    padding: 5px 8px;
+    margin-bottom: 7px;
+    gap: 8px;
+  }
+  body.phase-build .next-tile-preview img {
+    width: 38px;
+    height: 38px;
+  }
+  body.phase-build .next-tile-tag {
+    display: none;
+  }
+  body.phase-build .next-tile-name {
+    font-size: 12.5px;
+  }
+  body.phase-build .next-tile-hint {
+    font-size: 10.5px;
+  }
+  body.phase-build .build-btn-group {
+    gap: 6px;
+  }
+  body.phase-build .build-btn-group .primary-btn,
+  body.phase-build .build-btn-group .secondary-btn {
+    padding: 7px 10px;
+    font-size: 12.5px;
+  }
+  body.phase-build .zone-legend {
+    display: none;
+  }
+
+  /* MOBILE PLAY MODE: Compact collapsible top-left status pill */
+  body:not(.phase-build) #status-sidebar {
+    top: calc(max(6px, env(safe-area-inset-top)) + 52px);
+    left: 6px;
+    width: min(260px, 76vw);
+    gap: 6px;
+  }
+  .mobile-status-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: fit-content;
+    max-width: 92vw;
+    background: var(--glass-bg);
+    backdrop-filter: blur(10px);
+    border: 1.5px solid var(--glass-border);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-family: var(--font-display);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--wood-dark);
+    box-shadow: var(--shadow-soft);
+    cursor: pointer;
+  }
+  #status-sidebar.mobile-status-collapsed #players-panel,
+  #status-sidebar.mobile-status-collapsed #ailments-panel {
+    display: none !important;
+  }
+
+  /* Compact Play Controls & Hand Drawer on Mobile */
   .hand-tray {
     min-width: 96vw;
     padding: 10px 8px;
-    height: 160px;
+    height: 152px;
   }
   .hand-drawer.collapsed {
-    transform: translate(-50%, 160px);
+    transform: translate(-50%, 152px);
   }
   .herb-card {
     width: 78px;
     height: 112px;
   }
+  .act-card {
+    width: 88px;
+    height: 126px;
+  }
+  .act-card-img {
+    height: 68px;
+  }
   .roll-controls {
-    bottom: 62px;
-    right: 12px;
+    bottom: 46px;
+    right: 8px;
+    gap: 6px;
+  }
+  .draw-turn-btn,
+  .roll-btn {
+    padding: 9px 12px;
+    border-radius: 14px;
+    gap: 7px;
+  }
+  .roll-btn-icon {
+    font-size: 20px;
+  }
+  .roll-btn-text strong {
+    font-size: 13.5px;
+  }
+  .roll-btn-text small {
+    font-size: 10px;
   }
   body.hand-open .roll-controls {
-    bottom: 176px;
+    bottom: 162px;
   }
   body.hand-open .dice-result-badge {
-    bottom: 254px;
+    bottom: 224px;
+  }
+  .dice-result-badge {
+    bottom: 104px;
+    right: 10px;
+    font-size: 13px;
+    padding: 6px 12px;
+  }
+  .center-alert {
+    top: calc(max(6px, env(safe-area-inset-top)) + 50px);
+    max-width: 94vw;
+  }
+  .center-alert-card {
+    padding: 8px 14px;
+  }
+  .center-alert-title {
+    font-size: 14px;
+  }
+  .center-alert-desc {
+    font-size: 12px;
+  }
+  .arena-video-panel {
+    bottom: 116px;
+    left: 8px;
+  }
+  .modal-box {
+    padding: 16px 16px;
+    border-radius: 18px;
   }
 }

@@ -192,6 +192,7 @@ async function bootstrap() {
     controller.clearInterruptWindow();
     refreshPointsUI();
     document.body.classList.add('in-menu');
+    document.body.classList.remove('phase-build');
     startScreen.classList.remove('hidden');
     soloModal.classList.add('hidden');
     onlineHubModal.classList.add('hidden');
@@ -222,6 +223,7 @@ async function bootstrap() {
     shopModal.classList.add('hidden');
     gameUIElements.forEach((el) => el.classList.remove('hidden'));
     gameScene.setMenuMode(false);
+    gameScene.handleResize();
     controller.startNewGame(config);
   }
 
@@ -662,11 +664,116 @@ async function bootstrap() {
     }
   });
 
-  // Optional Board Arena YouTube Cinema Video
+  // Optional Board Arena YouTube Cinema Video (Draggable & Freely Resizable!)
   const ytArenaInput = document.getElementById('yt-arena-input');
   const arenaVideoPanel = document.getElementById('arena-video-panel');
+  const arenaVideoHeader = document.getElementById('arena-video-header');
   const arenaVideoIframe = document.getElementById('arena-video-iframe');
   const arenaVideoFrameWrap = document.getElementById('arena-video-frame-wrap');
+  const arenaVideoResizeHandle = document.getElementById('arena-video-resize-handle');
+
+  let arenaVidWidth = window.innerWidth < 820 ? Math.min(260, Math.round(window.innerWidth * 0.72)) : 340;
+
+  function clampArenaVideoPosition() {
+    if (arenaVideoPanel.classList.contains('hidden')) return;
+    const maxW = Math.max(180, Math.min(780, window.innerWidth - 16));
+    arenaVidWidth = Math.max(170, Math.min(maxW, arenaVidWidth));
+    arenaVideoPanel.style.width = `${arenaVidWidth}px`;
+
+    // Keep the entire video panel (including bottom resize handle) inside the viewport!
+    if (arenaVideoPanel.dataset.positioned === '1') {
+      const rect = arenaVideoPanel.getBoundingClientRect();
+      const clampedLeft = Math.max(6, Math.min(window.innerWidth - rect.width - 6, rect.left));
+      const clampedTop = Math.max(6, Math.min(window.innerHeight - rect.height - 6, rect.top));
+      arenaVideoPanel.style.left = `${clampedLeft}px`;
+      arenaVideoPanel.style.top = `${clampedTop}px`;
+      arenaVideoPanel.style.bottom = 'auto';
+      arenaVideoPanel.style.right = 'auto';
+    }
+  }
+
+  function stepArenaVideoSize(deltaPx) {
+    soundFX.playButtonClick();
+    arenaVideoFrameWrap.classList.remove('hidden');
+    arenaVidWidth += deltaPx;
+    clampArenaVideoPosition();
+  }
+
+  // Drag header to move video panel
+  let vidDragState = null;
+  arenaVideoHeader.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button')) return;
+    e.preventDefault();
+    const rect = arenaVideoPanel.getBoundingClientRect();
+    arenaVideoPanel.dataset.positioned = '1';
+    arenaVideoPanel.style.left = `${rect.left}px`;
+    arenaVideoPanel.style.top = `${rect.top}px`;
+    arenaVideoPanel.style.bottom = 'auto';
+    arenaVideoPanel.style.right = 'auto';
+    arenaVideoPanel.classList.add('interacting');
+    vidDragState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      origLeft: rect.left,
+      origTop: rect.top,
+    };
+    arenaVideoHeader.setPointerCapture?.(e.pointerId);
+  });
+
+  // Drag bottom-right corner handle to freely resize video panel
+  let vidResizeState = null;
+  arenaVideoResizeHandle.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = arenaVideoPanel.getBoundingClientRect();
+    arenaVideoPanel.dataset.positioned = '1';
+    arenaVideoPanel.style.left = `${rect.left}px`;
+    arenaVideoPanel.style.top = `${rect.top}px`;
+    arenaVideoPanel.style.bottom = 'auto';
+    arenaVideoPanel.style.right = 'auto';
+    arenaVideoPanel.classList.add('interacting');
+    arenaVideoFrameWrap.classList.remove('hidden');
+    vidResizeState = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      origWidth: rect.width,
+    };
+    arenaVideoResizeHandle.setPointerCapture?.(e.pointerId);
+  });
+
+  window.addEventListener('pointermove', (e) => {
+    if (vidDragState && e.pointerId === vidDragState.pointerId) {
+      const rect = arenaVideoPanel.getBoundingClientRect();
+      const nextLeft = Math.max(6, Math.min(window.innerWidth - rect.width - 6, vidDragState.origLeft + (e.clientX - vidDragState.startX)));
+      const nextTop = Math.max(6, Math.min(window.innerHeight - 44, vidDragState.origTop + (e.clientY - vidDragState.startY)));
+      arenaVideoPanel.style.left = `${nextLeft}px`;
+      arenaVideoPanel.style.top = `${nextTop}px`;
+    } else if (vidResizeState && e.pointerId === vidResizeState.pointerId) {
+      const dx = e.clientX - vidResizeState.startX;
+      const rect = arenaVideoPanel.getBoundingClientRect();
+      const maxAvailableW = Math.max(180, Math.min(780, window.innerWidth - rect.left - 8));
+      arenaVidWidth = Math.max(170, Math.min(maxAvailableW, vidResizeState.origWidth + dx));
+      arenaVideoPanel.style.width = `${Math.round(arenaVidWidth)}px`;
+    }
+  });
+
+  const endVidInteraction = (e) => {
+    if (vidDragState && e.pointerId === vidDragState.pointerId) {
+      vidDragState = null;
+      arenaVideoPanel.classList.remove('interacting');
+    }
+    if (vidResizeState && e.pointerId === vidResizeState.pointerId) {
+      vidResizeState = null;
+      arenaVideoPanel.classList.remove('interacting');
+    }
+  };
+  window.addEventListener('pointerup', endVidInteraction);
+  window.addEventListener('pointercancel', endVidInteraction);
+  window.addEventListener('resize', clampArenaVideoPosition);
+
+  document.getElementById('btn-size-down-video').addEventListener('click', () => stepArenaVideoSize(-65));
+  document.getElementById('btn-size-up-video').addEventListener('click', () => stepArenaVideoSize(65));
 
   document.getElementById('btn-apply-arena-video').addEventListener('click', () => {
     const embedUrl = youtubePlayer.buildArenaEmbedUrl(ytArenaInput.value);
@@ -679,8 +786,9 @@ async function bootstrap() {
     arenaVideoIframe.src = embedUrl;
     arenaVideoFrameWrap.classList.remove('hidden');
     arenaVideoPanel.classList.remove('hidden');
+    clampArenaVideoPosition();
     closePause();
-    controller.showCenterAlert('📺 เปิดคลิป YouTube ข้างสนามแล้ว!', 'สามารถย่อหรือปิดได้จากแถบด้านบนของคลิป', true, 2200);
+    controller.showCenterAlert('📺 เปิดคลิป YouTube ข้างสนามแล้ว!', 'ลากหัวแถบเพื่อย้าย และลากมุมขวาล่าง ⤡ หรือกด −/+ เพื่อปรับขนาดได้เลย', true, 2800);
   });
 
   const closeArenaVideo = () => {
@@ -692,8 +800,46 @@ async function bootstrap() {
   document.getElementById('btn-close-arena-video').addEventListener('click', closeArenaVideo);
   document.getElementById('btn-min-arena-video').addEventListener('click', () => {
     soundFX.playButtonClick();
-    arenaVideoFrameWrap.classList.toggle('hidden');
+    const isHidden = arenaVideoFrameWrap.classList.toggle('hidden');
+    document.getElementById('btn-min-arena-video').textContent = isHidden ? '▴' : '▾';
   });
+
+  // ==================== MOBILE COLLAPSIBLE TOOLBARS & TOUCH PAINT TOGGLE ====================
+  const buildToolbar = document.getElementById('build-toolbar');
+  const btnToggleBuildBar = document.getElementById('btn-toggle-build-bar');
+  if (btnToggleBuildBar) {
+    btnToggleBuildBar.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      const collapsed = buildToolbar.classList.toggle('mobile-collapsed');
+      btnToggleBuildBar.textContent = collapsed ? '▴ แสดง' : '▾ ซ่อน';
+    });
+  }
+
+  const btnTouchPaintMode = document.getElementById('btn-touch-paint-mode');
+  if (btnTouchPaintMode) {
+    btnTouchPaintMode.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      const next = !boardSystem.touchPaintMode;
+      boardSystem.setTouchPaintMode(next);
+      btnTouchPaintMode.classList.toggle('active-paint', next);
+      btnTouchPaintMode.textContent = next
+        ? '✏️ โหมดนิ้ว: ลากวาดทางต่อเนื่อง (2 นิ้วซูม/เลื่อน)'
+        : '👆 โหมดนิ้ว: แตะวาง / ลากเลื่อนจอ';
+    });
+  }
+
+  const statusSidebar = document.getElementById('status-sidebar');
+  const btnToggleMobileStatus = document.getElementById('btn-toggle-mobile-status');
+  const mobileStatusArrow = document.getElementById('mobile-status-arrow');
+  // Default collapsed on mobile during gameplay so the 3D board is completely unobstructed!
+  statusSidebar.classList.add('mobile-status-collapsed');
+  if (btnToggleMobileStatus) {
+    btnToggleMobileStatus.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      const collapsed = statusSidebar.classList.toggle('mobile-status-collapsed');
+      if (mobileStatusArrow) mobileStatusArrow.textContent = collapsed ? '▾' : '▴';
+    });
+  }
 
   // ==================== IN-GAME CONTROLS ====================
   document.getElementById('btn-home').addEventListener('click', () => {

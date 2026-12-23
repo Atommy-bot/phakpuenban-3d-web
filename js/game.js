@@ -235,6 +235,8 @@ export class GameController {
     this.dom.centerAlert.classList.add('hidden');
     this.dom.tutorialHud.classList.add('hidden');
     this.dom.btnFinishNow.classList.add('hidden');
+    document.body.classList.add('phase-build');
+    document.getElementById('btn-toggle-mobile-status')?.classList.add('hidden');
     this.dom.buildToolbar.classList.remove('hidden');
     this.dom.playersPanel.classList.add('hidden');
     this.dom.ailmentsPanel.classList.add('hidden');
@@ -259,6 +261,8 @@ export class GameController {
     this.dom.winModal.classList.add('hidden');
     this.dom.choiceModal.classList.add('hidden');
     this.dom.curePrompt.classList.add('hidden');
+    document.body.classList.remove('phase-build');
+    document.getElementById('btn-toggle-mobile-status')?.classList.remove('hidden');
     this.dom.buildToolbar.classList.add('hidden');
     this.dom.playersPanel.classList.add('hidden');
     this.dom.btnFinishNow.classList.add('hidden');
@@ -353,6 +357,8 @@ export class GameController {
     this.dom.curePrompt.classList.add('hidden');
     this.dom.tutorialHud.classList.add('hidden');
     this.dom.btnFinishNow.classList.add('hidden');
+    document.body.classList.remove('phase-build');
+    document.getElementById('btn-toggle-mobile-status')?.classList.remove('hidden');
     this.dom.buildToolbar.classList.add('hidden');
     this.dom.playersPanel.classList.remove('hidden');
     this.dom.ailmentsPanel.classList.remove('hidden');
@@ -433,6 +439,8 @@ export class GameController {
 
   onBuildComplete() {
     if (this.gameMode === 'tutorial') return;
+    document.body.classList.remove('phase-build');
+    document.getElementById('btn-toggle-mobile-status')?.classList.remove('hidden');
     this.dom.buildToolbar.classList.add('hidden');
     this.dom.ailmentsPanel.classList.remove('hidden');
     this.dom.playersPanel.classList.toggle('hidden', !this.isMulti);
@@ -784,6 +792,13 @@ export class GameController {
           </div>`
           )
           .join('');
+    }
+
+    // Keep mobile compact status pill synced
+    const mobSum = document.getElementById('mobile-status-summary');
+    if (mobSum && p) {
+      const hpTag = items.length === 0 ? '💚 ปกติ' : `⚠️ ป่วย ${items.length}`;
+      mobSum.textContent = `👤 ${p.name} #${p.tileIndex + 1} • ${p.score} แต้ม • ${hpTag}`;
     }
   }
 

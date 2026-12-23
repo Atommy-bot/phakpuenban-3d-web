@@ -2,12 +2,12 @@
 <html lang="th">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>Education Boardgame — บอร์ดเกมสมุนไพรพื้นบ้าน 3D</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=8" />
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
@@ -400,17 +400,23 @@
     </div>
   </section>
 
-  <!-- Floating Board YouTube Video Cinema Widget (optional, set via Pause menu) -->
+  <!-- Floating Board YouTube Video Cinema Widget (Draggable & Resizable, set via Pause menu) -->
   <div id="arena-video-panel" class="arena-video-panel hidden">
-    <div class="arena-video-header">
-      <span>📺 คลิปข้างสนาม (YouTube)</span>
-      <div style="display:flex;gap:4px">
-        <button id="btn-min-arena-video" class="mini-vid-btn" title="ย่อ/ขยาย">—</button>
+    <div id="arena-video-header" class="arena-video-header" title="ลากเพื่อย้ายตำแหน่ง">
+      <span class="arena-video-title">📺 คลิปข้างสนาม</span>
+      <div class="arena-video-controls">
+        <button id="btn-size-down-video" class="mini-vid-btn" title="ย่อขนาดหน้าต่างคลิป">−</button>
+        <button id="btn-size-up-video" class="mini-vid-btn" title="ขยายขนาดหน้าต่างคลิป">+</button>
+        <button id="btn-min-arena-video" class="mini-vid-btn" title="พับ/กางคลิป">▾</button>
         <button id="btn-close-arena-video" class="mini-vid-btn" title="ปิดคลิป">✕</button>
       </div>
     </div>
     <div id="arena-video-frame-wrap" class="arena-video-frame-wrap">
       <iframe id="arena-video-iframe" src="" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+    </div>
+    <div class="arena-video-footer">
+      <span class="arena-video-footer-hint">ลากหัวแถบเพื่อย้าย</span>
+      <div id="arena-video-resize-handle" class="arena-video-resize-handle" title="ลากตรงนี้เพื่อปรับขนาด">⤡ ปรับขนาด</div>
     </div>
   </div>
 
@@ -428,39 +434,53 @@
     <button id="btn-exit-tutorial" class="secondary-btn full-width" style="margin-top:10px">🏠 กลับหน้าเริ่มเกม</button>
   </aside>
 
-  <!-- Left Sidebar -->
+  <!-- Left Sidebar (turns into ultra-compact collapsible dock on mobile!) -->
   <aside id="status-sidebar" class="game-ui hidden">
     <div id="build-toolbar" class="side-panel">
-      <div class="panel-title">🧱 สร้างเส้นทางกระดาน</div>
-      <div class="next-tile-preview" id="next-tile-preview">
-        <img id="next-tile-img" src="assets/tiles/start.png" alt="ช่องถัดไป" />
-        <div class="next-tile-meta">
-          <div class="next-tile-tag">ช่องถัดไปที่จะวาง</div>
-          <div class="next-tile-name" id="next-tile-name">จุดเริ่มต้น (Start)</div>
-          <div class="next-tile-hint">คลิกซ้ายวาง • คลิกขวา/Q/E หมุน</div>
-        </div>
+      <div class="panel-title build-title-row">
+        <span>🧱 สร้างเส้นทางกระดาน</span>
+        <button id="btn-toggle-build-bar" class="mobile-collapse-btn" title="ซ่อน/แสดงแถบสร้างกระดาน">▾ ซ่อน</button>
       </div>
-      <div class="build-btn-group">
-        <button id="btn-auto-board" class="primary-btn full-width">
-          ✨ สุ่มสร้างกระดาน (Auto)
-        </button>
-        <div class="build-btn-row">
-          <button id="btn-rotate-tile" class="secondary-btn">↻ หมุนช่อง</button>
-          <button id="btn-undo-tile" class="secondary-btn">↩ ย้อนกลับ</button>
+      <div id="build-toolbar-body" class="build-toolbar-body">
+        <div class="next-tile-preview" id="next-tile-preview">
+          <img id="next-tile-img" src="assets/tiles/start.png" alt="ช่องถัดไป" />
+          <div class="next-tile-meta">
+            <div class="next-tile-tag">ช่องถัดไปที่จะวาง</div>
+            <div class="next-tile-name" id="next-tile-name">จุดเริ่มต้น (Start)</div>
+            <div class="next-tile-hint">แตะวาง • ลากเลื่อนจอ • จีบนิ้วซูม</div>
+          </div>
         </div>
-      </div>
-      <div class="zone-legend">
-        <div class="legend-item">
-          <span class="legend-dot yellow"></span>
-          <span>พื้นที่เหลือง (เพิ่มจำนวน!): <strong>×2</strong></span>
+        <div class="build-btn-group">
+          <button id="btn-auto-board" class="primary-btn full-width">
+            ✨ สุ่มสร้างกระดาน (Auto)
+          </button>
+          <div class="build-btn-row">
+            <button id="btn-rotate-tile" class="secondary-btn">↻ หมุนช่อง</button>
+            <button id="btn-undo-tile" class="secondary-btn">↩ ย้อนกลับ</button>
+          </div>
+          <button id="btn-touch-paint-mode" class="secondary-btn full-width mobile-only-btn">
+            👆 โหมดนิ้ว: แตะวาง / ลากเลื่อนจอ
+          </button>
         </div>
-        <div class="legend-item">
-          <span class="legend-dot purple"></span>
-          <span>พื้นที่ม่วง (เพิ่มจำนวน!): <strong>พลิกผัน</strong></span>
+        <div class="zone-legend">
+          <div class="legend-item">
+            <span class="legend-dot yellow"></span>
+            <span>พื้นที่เหลือง (เพิ่มจำนวน!): <strong>×2</strong></span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-dot purple"></span>
+            <span>พื้นที่ม่วง (เพิ่มจำนวน!): <strong>พลิกผัน</strong></span>
+          </div>
+          <div class="legend-hint">💡 เลื่อนกล้องด้วย <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> หรือลากนิ้ว</div>
         </div>
-        <div class="legend-hint">💡 เลื่อนกล้องด้วย <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> หรือลากนิ้ว</div>
       </div>
     </div>
+
+    <!-- Mobile Compact Toggle Pill for Players & Status during gameplay -->
+    <button id="btn-toggle-mobile-status" class="mobile-status-pill hidden">
+      <span id="mobile-status-summary">👥 ผู้เล่น & สถานะ</span>
+      <span id="mobile-status-arrow">▾</span>
+    </button>
 
     <div id="players-panel" class="side-panel hidden">
       <div class="panel-title">👥 ผู้เล่น & คะแนน</div>
@@ -591,6 +611,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=5"></script>
+  <script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>

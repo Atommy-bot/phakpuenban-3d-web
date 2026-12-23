@@ -37,6 +37,10 @@ export class GameScene {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.domElement.style.touchAction = 'none';
+    this.renderer.domElement.style.display = 'block';
+    this.renderer.domElement.style.width = '100%';
+    this.renderer.domElement.style.height = '100%';
     container.appendChild(this.renderer.domElement);
 
     // Dynamic board radius in grid cells
@@ -64,9 +68,11 @@ export class GameScene {
     this.isRightDragging = false;
     this.lastPointer = { x: 0, y: 0 };
 
-    // Touch orbit/pinch state
     this.activeTouches = new Map();
+    this.touchStarts = new Map();
     this.lastPinchDist = null;
+    this.lastTouchMid = null;
+    this.touchPaintMode = false;
 
     this.groundGroup = new THREE.Group();
     this.scene.add(this.groundGroup);
@@ -471,17 +477,50 @@ export class GameScene {
     this.scenery.spawnFunnyCameoWave(2);
   }
 
+  handleResize() {
+    const vv = window.visualViewport;
+    const w = Math.max(1, Math.round(this.container.clientWidth || vv?.width || window.innerWidth));
+    const h = Math.max(1, Math.round(this.container.clientHeight || vv?.height || window.innerHeight));
+    this.isMobile = w < 820;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+  }
+
+  panCameraByScreenDelta(dx, dy) {
+    const scale = (this.distance * 0.00185);
+    const forward = new THREE.Vector3(-Math.sin(this.yaw), 0, -Math.cos(this.yaw));
+    const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+    this.desiredTarget.addScaledVector(right, -dx * scale);
+    this.desiredTarget.addScaledVector(forward, dy * scale);
+    const lim = this.boardHalfExtent + 3;
+    this.desiredTarget.x = THREE.MathUtils.clamp(this.desiredTarget.x, -lim, lim);
+    this.desiredTarget.z = THREE.MathUtils.clamp(this.desiredTarget.z, -lim, lim);
+  }
+
+  getTouchMidpoint() {
+    const pts = Array.from(this.activeTouches.values());
+    if (pts.length < 2) return null;
+    return {
+      x: (pts[0].x + pts[1].x) * 0.5,
+      y: (pts[0].y + pts[1].y) * 0.5,
+    };
+  }
+
   bindEvents() {
-    window.addEventListener('resize', () => {
-      const w = this.container.clientWidth;
-      const h = this.container.clientHeight;
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
-      this.renderer.setSize(w, h);
-    });
+    const onResize = () => this.handleResize();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', () => setTimeout(onResize, 120));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', onResize);
+    }
 
     window.addEventListener('blur', () => {
       this.codesDown.clear();
+      this.activeTouches.clear();
+      this.touchStarts.clear();
+      this.lastPinchDist = null;
+      this.lastTouchMid = null;
     });
 
     window.addEventListener('keydown', (e) => {
@@ -509,8 +548,10 @@ export class GameScene {
       if (this.isMenuMode) return;
       if (e.pointerType === 'touch') {
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        this.touchStarts.set(e.pointerId, { x: e.clientX, y: e.clientY, panned: false });
         if (this.activeTouches.size === 2) {
           this.lastPinchDist = this.getTouchPinchDistance();
+          this.lastTouchMid = this.getTouchMidpoint();
         }
         return;
       }
@@ -531,18 +572,42 @@ export class GameScene {
         const dy = e.clientY - prev.y;
         this.activeTouches.set(e.pointerId, { x: e.clientX, y: e.clientY });
 
-        if (this.activeTouches.size === 2) {
+        if (this.activeTouches.size >= 2) {
+          // 2-finger pinch zoom + 2-finger pan ALWAYS works (build & play mode!)
           const dist = this.getTouchPinchDistance();
-          if (this.lastPinchDist != null) {
+          if (this.lastPinchDist != null && dist != null) {
             const delta = this.lastPinchDist - dist;
-            this.desiredDistance = THREE.MathUtils.clamp(this.desiredDistance + delta * 0.07, 8, 72);
+            this.desiredDistance = THREE.MathUtils.clamp(this.desiredDistance + delta * 0.085, 8, 76);
           }
           this.lastPinchDist = dist;
+
+          const mid = this.getTouchMidpoint();
+          if (this.lastTouchMid && mid) {
+            this.panCameraByScreenDelta(mid.x - this.lastTouchMid.x, mid.y - this.lastTouchMid.y);
+          }
+          this.lastTouchMid = mid;
           this.setFollowPlayer(false);
-        } else if (this.activeTouches.size === 1 && !this.container.classList.contains('placing')) {
-          this.desiredYaw -= dx * 0.0065;
-          this.desiredPitch = THREE.MathUtils.clamp(this.desiredPitch + dy * 0.0055, 0.3, 1.42);
-          this.setFollowPlayer(false);
+        } else if (this.activeTouches.size === 1) {
+          const isPlacing = this.container.classList.contains('placing');
+          if (isPlacing) {
+            // In Build Mode: 1-finger drag PANS the board (unless user toggled paint-path mode)
+            if (!this.touchPaintMode) {
+              const st = this.touchStarts.get(e.pointerId);
+              if (st) {
+                const totalMove = Math.hypot(e.clientX - st.x, e.clientY - st.y);
+                if (totalMove > 10) st.panned = true;
+                if (st.panned) {
+                  this.panCameraByScreenDelta(dx, dy);
+                  this.setFollowPlayer(false);
+                }
+              }
+            }
+          } else {
+            // In Play Mode: 1-finger drag orbits camera smoothly
+            this.desiredYaw -= dx * 0.0065;
+            this.desiredPitch = THREE.MathUtils.clamp(this.desiredPitch + dy * 0.0055, 0.3, 1.42);
+            this.setFollowPlayer(false);
+          }
         }
         return;
       }
@@ -556,16 +621,22 @@ export class GameScene {
       this.desiredPitch = THREE.MathUtils.clamp(this.desiredPitch + dy * 0.0055, 0.28, 1.42);
     });
 
-    window.addEventListener('pointerup', (e) => {
+    const endTouch = (e) => {
       if (e.pointerType === 'touch') {
         this.activeTouches.delete(e.pointerId);
-        if (this.activeTouches.size < 2) this.lastPinchDist = null;
+        this.touchStarts.delete(e.pointerId);
+        if (this.activeTouches.size < 2) {
+          this.lastPinchDist = null;
+          this.lastTouchMid = null;
+        }
       }
       if (e.button === 2 || e.button === 1) {
         this.isRightDragging = false;
         this.container.classList.remove('dragging');
       }
-    });
+    };
+    window.addEventListener('pointerup', endTouch);
+    window.addEventListener('pointercancel', endTouch);
 
     dom.addEventListener(
       'wheel',

@@ -53,6 +53,9 @@ export class BoardSystem {
     this.pointerNDC = new THREE.Vector2();
     this.isLeftDown = false;
     this.rightDownPos = null;
+    this.touchPaintMode = false;
+    this.activeTouchIds = new Set();
+    this.touchTapCandidate = null;
 
     this.setupPreviewIndicator();
     this.bindPointerEvents();
@@ -583,6 +586,11 @@ export class BoardSystem {
     });
   }
 
+  setTouchPaintMode(enabled) {
+    this.touchPaintMode = Boolean(enabled);
+    this.gameScene.touchPaintMode = this.touchPaintMode;
+  }
+
   bindPointerEvents() {
     const dom = this.gameScene.renderer.domElement;
 
@@ -603,27 +611,12 @@ export class BoardSystem {
       };
     };
 
-    dom.addEventListener('pointermove', (e) => {
-      if (this.gameScene.isMenuMode) return;
-      updateNDC(e);
-
-      this.raycaster.setFromCamera(this.pointerNDC, this.gameScene.camera);
-      const tileHits = this.raycaster.intersectObjects(this.boardGroup.children, false);
-      if (tileHits.length > 0 && tileHits[0].object.userData.tileEntry) {
-        this.callbacks.onHoverTile?.(tileHits[0].object.userData.tileEntry, e.clientX, e.clientY);
-      } else {
-        this.callbacks.onHoverTile?.(null);
-      }
-
-      if (this.isBuildComplete || !this.currentDefToPlace) return;
-
-      const cell = raycastGround();
+    const showPreviewAtCell = (cell) => {
       if (!cell || !this.isInsideGround(cell.gx, cell.gz)) {
         if (this.previewMesh) this.previewMesh.visible = false;
         this.previewRing.visible = false;
-        return;
+        return null;
       }
-
       const check = this.canPlaceAt(cell.gx, cell.gz);
       const wx = cell.gx * GRID_SIZE;
       const wz = cell.gz * GRID_SIZE;
@@ -636,14 +629,82 @@ export class BoardSystem {
       this.previewRing.visible = true;
       this.previewRing.position.set(wx, 0.03, wz);
       this.previewRing.material.color.set(check.ok ? '#22c55e' : '#ef4444');
+      return check;
+    };
 
-      if (this.isLeftDown && check.ok) {
+    dom.addEventListener('pointermove', (e) => {
+      if (this.gameScene.isMenuMode) return;
+      updateNDC(e);
+
+      // Touch handling separated cleanly from desktop mouse
+      if (e.pointerType === 'touch') {
+        if (this.activeTouchIds.size >= 2) {
+          this.touchTapCandidate = null;
+          return;
+        }
+        if (this.touchTapCandidate && this.touchTapCandidate.id === e.pointerId) {
+          const moved = Math.hypot(e.clientX - this.touchTapCandidate.x, e.clientY - this.touchTapCandidate.y);
+          if (moved > 12) {
+            this.touchTapCandidate.moved = true;
+          }
+        }
+        if (!this.isBuildComplete && this.currentDefToPlace && this.touchPaintMode && this.activeTouchIds.size === 1) {
+          const cell = raycastGround();
+          const check = showPreviewAtCell(cell);
+          if (cell && check?.ok) {
+            this.placeTileAt(cell.gx, cell.gz);
+          }
+        }
+        return;
+      }
+
+      // Desktop mouse hover tooltip & build preview
+      this.raycaster.setFromCamera(this.pointerNDC, this.gameScene.camera);
+      const tileHits = this.raycaster.intersectObjects(this.boardGroup.children, false);
+      if (tileHits.length > 0 && tileHits[0].object.userData.tileEntry) {
+        this.callbacks.onHoverTile?.(tileHits[0].object.userData.tileEntry, e.clientX, e.clientY);
+      } else {
+        this.callbacks.onHoverTile?.(null);
+      }
+
+      if (this.isBuildComplete || !this.currentDefToPlace) return;
+
+      const cell = raycastGround();
+      const check = showPreviewAtCell(cell);
+      if (this.isLeftDown && cell && check?.ok) {
         this.placeTileAt(cell.gx, cell.gz);
       }
     });
 
     dom.addEventListener('pointerdown', (e) => {
       if (this.gameScene.isMenuMode) return;
+
+      if (e.pointerType === 'touch') {
+        this.activeTouchIds.add(e.pointerId);
+        if (this.activeTouchIds.size >= 2) {
+          // 2-finger pinch/pan cancels any single-finger placement
+          this.touchTapCandidate = null;
+          return;
+        }
+        updateNDC(e);
+        this.touchTapCandidate = {
+          id: e.pointerId,
+          x: e.clientX,
+          y: e.clientY,
+          time: performance.now(),
+          moved: false,
+        };
+        if (!this.isBuildComplete && this.currentDefToPlace) {
+          const cell = raycastGround();
+          const check = showPreviewAtCell(cell);
+          if (this.touchPaintMode && cell && check?.ok) {
+            this.placeTileAt(cell.gx, cell.gz);
+            this.touchTapCandidate = null;
+          }
+        }
+        return;
+      }
+
       if (e.button === 2) {
         this.rightDownPos = { x: e.clientX, y: e.clientY };
         return;
@@ -664,14 +725,52 @@ export class BoardSystem {
       }
     });
 
-    window.addEventListener('pointerup', (e) => {
+    const handlePointerUpOrCancel = (e, isCancel = false) => {
+      if (e.pointerType === 'touch') {
+        this.activeTouchIds.delete(e.pointerId);
+        const cand = this.touchTapCandidate;
+        if (!isCancel && cand && cand.id === e.pointerId && !cand.moved && this.activeTouchIds.size === 0) {
+          this.touchTapCandidate = null;
+          updateNDC(e);
+          if (!this.isBuildComplete && this.currentDefToPlace) {
+            const cell = raycastGround();
+            if (cell) {
+              const check = this.canPlaceAt(cell.gx, cell.gz);
+              if (check.ok) {
+                this.placeTileAt(cell.gx, cell.gz);
+              } else if (check.reason) {
+                soundFX.playError();
+                this.callbacks.onPlacementWarning?.(check.reason);
+              }
+            }
+          } else {
+            // In play mode, quick tap on a tile shows its info tooltip briefly
+            this.raycaster.setFromCamera(this.pointerNDC, this.gameScene.camera);
+            const tileHits = this.raycaster.intersectObjects(this.boardGroup.children, false);
+            if (tileHits.length > 0 && tileHits[0].object.userData.tileEntry) {
+              this.callbacks.onHoverTile?.(tileHits[0].object.userData.tileEntry, e.clientX, e.clientY);
+              clearTimeout(this._touchTipTimer);
+              this._touchTipTimer = setTimeout(() => this.callbacks.onHoverTile?.(null), 2200);
+            } else {
+              this.callbacks.onHoverTile?.(null);
+            }
+          }
+        } else if (cand && cand.id === e.pointerId) {
+          this.touchTapCandidate = null;
+        }
+        return;
+      }
+
       if (e.button === 0) this.isLeftDown = false;
       if (e.button === 2 && this.rightDownPos && !this.isBuildComplete) {
         const dist = Math.hypot(e.clientX - this.rightDownPos.x, e.clientY - this.rightDownPos.y);
         if (dist < 6) this.rotatePreview();
         this.rightDownPos = null;
       }
-    });
+    };
+
+    window.addEventListener('pointerup', (e) => handlePointerUpOrCancel(e, false));
+    window.addEventListener('pointercancel', (e) => handlePointerUpOrCancel(e, true));
 
     window.addEventListener('keydown', (e) => {
       if (this.gameScene.isMenuMode || this.isBuildComplete) return;
