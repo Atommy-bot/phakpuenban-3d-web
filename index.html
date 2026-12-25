@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=10" />
+  <link rel="stylesheet" href="style.css?v=12" />
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
@@ -271,10 +271,19 @@
       <div class="customizer-layout">
         <div class="customizer-preview-col">
           <div id="avatar-preview-host" class="avatar-preview-host"></div>
-          <p class="preview-caption">บันทึกอัตโนมัติและใช้จริงบนกระดาน 3D!</p>
+          <p class="preview-caption">👆 ลากหมุนดู 360° • แสดงตัวละครพร้อมลูกเต๋าที่ใส่!</p>
+          <div id="cust-equipped-summary" class="cust-equipped-summary"></div>
         </div>
 
         <div class="customizer-controls-col">
+          <div class="cust-group cust-wardrobe-box">
+            <label>👑 สกินตัวละครที่ซื้อแล้ว (สวมใส่ / แตะซ้ำเพื่อถอดออก)</label>
+            <div id="cust-owned-char-skins" class="pill-row"></div>
+          </div>
+          <div class="cust-group cust-wardrobe-box">
+            <label>🎲 สกินลูกเต๋าที่ซื้อแล้ว (สวมใส่ / แตะซ้ำเพื่อถอดออก)</label>
+            <div id="cust-owned-dice-skins" class="pill-row"></div>
+          </div>
           <div class="cust-group">
             <label>สีผิว</label>
             <div id="cust-skin-tones" class="swatch-row"></div>
@@ -299,6 +308,7 @@
       </div>
 
       <div class="setup-actions">
+        <button id="btn-customizer-to-shop" class="secondary-btn">🛍️ ไปร้านซื้อสกินเพิ่ม</button>
         <button id="btn-done-customizer" class="primary-btn">✓ บันทึกและปิด</button>
       </div>
     </div>
@@ -338,6 +348,10 @@
 
       <h3 class="shop-section-title" style="margin-top:14px">🎲 สกินลูกเต๋า 3D (แตะเพื่อดูโมเดล 3D)</h3>
       <div id="shop-dice-grid" class="shop-grid"></div>
+
+      <div class="setup-actions" style="margin-top:14px">
+        <button id="btn-shop-to-customizer" class="secondary-btn">🎨 ไปหน้าแต่งตัวละคร (ถอด/ใส่สกินที่ซื้อแล้ว)</button>
+      </div>
     </div>
   </section>
 
@@ -634,6 +648,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=11"></script>
+  <script type="module" src="js/main.js?v=12"></script>
 </body>
 </html>

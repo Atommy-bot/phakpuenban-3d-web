@@ -496,51 +496,103 @@ export function animateCartoonCharacter(char, elapsedTime, isActive = false, ind
   }
 }
 
-// Mini standalone 3D preview renderer for the Character Customizer modal
+// Mini standalone 3D preview renderer for the Character Customizer modal (shows Character + floating equipped 3D Dice!)
 export class AvatarPreview3D {
   constructor(canvasHost) {
     this.host = canvasHost;
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color('#e9f5e6');
 
-    const w = canvasHost.clientWidth || 220;
-    const h = canvasHost.clientHeight || 220;
+    const w = Math.max(120, canvasHost.clientWidth || 220);
+    const h = Math.max(120, canvasHost.clientHeight || 220);
     this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 30);
-    this.camera.position.set(0, 1.55, 4.1);
-    this.camera.lookAt(0, 1.0, 0);
+    this.camera.position.set(0.25, 1.55, 4.35);
+    this.camera.lookAt(0.15, 0.98, 0);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.domElement.style.touchAction = 'none';
+    this.renderer.domElement.style.cursor = 'grab';
     canvasHost.innerHTML = '';
     canvasHost.appendChild(this.renderer.domElement);
 
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8ab37d', 1.1));
-    const dir = new THREE.DirectionalLight('#fff6e5', 1.2);
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8ab37d', 1.15));
+    const dir = new THREE.DirectionalLight('#fff6e5', 1.35);
     dir.position.set(3, 5, 4);
     this.scene.add(dir);
+    const rim = new THREE.DirectionalLight('#c4e4ff', 0.55);
+    rim.position.set(-3, 2, -3);
+    this.scene.add(rim);
 
     // Pedestal disc
     const ped = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 1.0, 0.16, 24),
+      new THREE.CylinderGeometry(0.95, 1.05, 0.16, 24),
       new THREE.MeshStandardMaterial({ color: '#d7b892', roughness: 0.7 })
     );
-    ped.position.y = -0.08;
+    ped.position.set(-0.22, -0.08, 0);
     this.scene.add(ped);
 
     this.char = null;
+    this.dicePreview = null;
     this.running = false;
     this.clock = new THREE.Clock();
+
+    // Drag to spin character 360°
+    this.userYaw = 0;
+    this.isDragging = false;
+    this.lastX = 0;
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', (e) => {
+      this.isDragging = true;
+      this.lastX = e.clientX;
+      dom.style.cursor = 'grabbing';
+      dom.setPointerCapture?.(e.pointerId);
+    });
+    dom.addEventListener('pointermove', (e) => {
+      if (!this.isDragging) return;
+      this.userYaw += (e.clientX - this.lastX) * 0.015;
+      this.lastX = e.clientX;
+    });
+    const endDrag = () => {
+      this.isDragging = false;
+      dom.style.cursor = 'grab';
+    };
+    dom.addEventListener('pointerup', endDrag);
+    dom.addEventListener('pointercancel', endDrag);
+    dom.addEventListener('lostpointercapture', endDrag);
   }
 
-  setConfig(avatarConfig, charSkin) {
+  resize() {
+    const w = Math.max(120, this.host.clientWidth || 220);
+    const h = Math.max(120, this.host.clientHeight || 220);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  setConfig(avatarConfig, charSkin, diceSkinDef = null) {
     if (this.char) this.scene.remove(this.char);
     this.char = createCartoonCharacter({ ...avatarConfig, charSkin });
+    this.char.position.set(-0.22, 0, 0);
     this.scene.add(this.char);
+
+    if (this.dicePreview) {
+      this.scene.remove(this.dicePreview);
+      this.dicePreview = null;
+    }
+    if (diceSkinDef) {
+      this.dicePreview = createDiceMesh(diceSkinDef, 0.72);
+      this.dicePreview.position.set(1.02, 0.85, 0.18);
+      this.scene.add(this.dicePreview);
+    }
   }
 
   start() {
+    this.resize();
     if (this.running) return;
     this.running = true;
     const loop = () => {
@@ -548,8 +600,17 @@ export class AvatarPreview3D {
       requestAnimationFrame(loop);
       const t = this.clock.getElapsedTime();
       if (this.char) {
-        this.char.rotation.y = Math.sin(t * 0.9) * 0.75;
+        if (!this.isDragging) {
+          this.char.rotation.y = this.userYaw + Math.sin(t * 0.9) * 0.55;
+        } else {
+          this.char.rotation.y = this.userYaw;
+        }
         animateCartoonCharacter(this.char, t, true, 0);
+      }
+      if (this.dicePreview) {
+        this.dicePreview.rotation.y = t * 1.1;
+        this.dicePreview.rotation.x = 0.4 + Math.sin(t * 1.4) * 0.35;
+        this.dicePreview.position.y = 0.86 + Math.sin(t * 2.4) * 0.08;
       }
       this.renderer.render(this.scene, this.camera);
     };

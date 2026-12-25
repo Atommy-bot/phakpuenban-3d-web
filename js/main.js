@@ -16,7 +16,7 @@ import {
   DICE_SKINS,
   ALL_SKINS,
 } from './profile.js';
-import { AvatarPreview3D, ShopPreview3D } from './character.js?v=11';
+import { AvatarPreview3D, ShopPreview3D } from './character.js?v=12';
 import { soundFX } from './audio.js';
 import { youtubePlayer } from './youtube.js';
 
@@ -408,11 +408,88 @@ async function bootstrap() {
     controller.startOnlineAsHost(names, onlineTiles);
   });
 
-  // ==================== 3D CHARACTER CUSTOMIZER ====================
+  // ==================== 3D CHARACTER CUSTOMIZER (+ OWNED SKIN WARDROBE: EQUIP & UNEQUIP!) ====================
   let avatarPreview = null;
+
+  function refreshCustomizerPreview() {
+    avatarPreview?.setConfig(
+      profileManager.data.avatar,
+      profileManager.data.equippedCharSkin,
+      profileManager.getDiceSkinDef()
+    );
+  }
 
   function renderCustomizerControls() {
     const av = profileManager.data.avatar;
+    const eqChar = profileManager.data.equippedCharSkin;
+    const eqDice = profileManager.data.equippedDiceSkin;
+
+    // 1. Owned Character Skins Wardrobe (Equip / Unequip!)
+    const charWardrobe = document.getElementById('cust-owned-char-skins');
+    if (charWardrobe) {
+      const ownedChars = CHARACTER_SKINS.filter((s) => profileManager.isUnlocked(s.id));
+      charWardrobe.innerHTML = ownedChars
+        .map((skin) => {
+          const isDefault = skin.id === 'char_default';
+          const isEq = eqChar === skin.id;
+          const label = isDefault
+            ? '🚫 ไม่ใส่สกิน'
+            : `${skin.icon} ${skin.name}${isEq ? ' (กำลังใส่ • แตะถอด)' : ''}`;
+          return `<button class="cust-pill skin-wardrobe-pill${isEq ? ' active' : ''}" data-char-skin="${skin.id}">${label}</button>`;
+        })
+        .join('');
+
+      charWardrobe.querySelectorAll('button[data-char-skin]').forEach((b) => {
+        b.onclick = () => {
+          soundFX.playButtonClick();
+          const chosen = b.dataset.charSkin;
+          // Clicking an already-equipped non-default skin unequips it back to char_default!
+          const nextId = chosen === eqChar && chosen !== 'char_default' ? 'char_default' : chosen;
+          profileManager.buyOrEquip(nextId);
+          renderCustomizerControls();
+          refreshCustomizerPreview();
+        };
+      });
+    }
+
+    // 2. Owned Dice Skins Wardrobe (Equip / Unequip!)
+    const diceWardrobe = document.getElementById('cust-owned-dice-skins');
+    if (diceWardrobe) {
+      const ownedDices = DICE_SKINS.filter((s) => profileManager.isUnlocked(s.id));
+      diceWardrobe.innerHTML = ownedDices
+        .map((skin) => {
+          const isDefault = skin.id === 'dice_default';
+          const isEq = eqDice === skin.id;
+          const label = isDefault
+            ? '🎲 งาช้างเริ่มต้น'
+            : `${skin.icon} ${skin.name}${isEq ? ' (กำลังใส่ • แตะถอด)' : ''}`;
+          return `<button class="cust-pill skin-wardrobe-pill${isEq ? ' active' : ''}" data-dice-skin="${skin.id}">${label}</button>`;
+        })
+        .join('');
+
+      diceWardrobe.querySelectorAll('button[data-dice-skin]').forEach((b) => {
+        b.onclick = () => {
+          soundFX.playButtonClick();
+          const chosen = b.dataset.diceSkin;
+          const nextId = chosen === eqDice && chosen !== 'dice_default' ? 'dice_default' : chosen;
+          profileManager.buyOrEquip(nextId);
+          dice3D.applySkin(profileManager.getDiceSkinDef());
+          renderCustomizerControls();
+          refreshCustomizerPreview();
+        };
+      });
+    }
+
+    // Equipped summary badge under 3D preview
+    const sumEl = document.getElementById('cust-equipped-summary');
+    if (sumEl) {
+      const charDef = CHARACTER_SKINS.find((s) => s.id === eqChar) || CHARACTER_SKINS[0];
+      const diceDef = DICE_SKINS.find((s) => s.id === eqDice) || DICE_SKINS[0];
+      sumEl.innerHTML = `
+        <span class="eq-chip">🧍 ${eqChar === 'char_default' ? 'ไม่ได้ใส่สกิน' : `${charDef.icon} ${charDef.name}`}</span>
+        <span class="eq-chip">🎲 ${diceDef.icon} ${diceDef.name}</span>
+      `;
+    }
 
     const skinHost = document.getElementById('cust-skin-tones');
     skinHost.innerHTML = SKIN_TONES.map(
@@ -423,7 +500,7 @@ async function bootstrap() {
         soundFX.playButtonClick();
         profileManager.updateAvatar({ skinTone: b.dataset.val });
         renderCustomizerControls();
-        avatarPreview?.setConfig(profileManager.data.avatar, profileManager.data.equippedCharSkin);
+        refreshCustomizerPreview();
       };
     });
 
@@ -436,7 +513,7 @@ async function bootstrap() {
         soundFX.playButtonClick();
         profileManager.updateAvatar({ outfitColor: b.dataset.val });
         renderCustomizerControls();
-        avatarPreview?.setConfig(profileManager.data.avatar, profileManager.data.equippedCharSkin);
+        refreshCustomizerPreview();
       };
     });
 
@@ -450,7 +527,7 @@ async function bootstrap() {
           soundFX.playButtonClick();
           profileManager.updateAvatar({ [field]: b.dataset.val });
           renderCustomizerControls();
-          avatarPreview?.setConfig(profileManager.data.avatar, profileManager.data.equippedCharSkin);
+          refreshCustomizerPreview();
         };
       });
     };
@@ -460,15 +537,19 @@ async function bootstrap() {
     buildPills('cust-cheek-styles', CHEEK_STYLES, 'cheekStyle');
   }
 
-  document.getElementById('btn-open-customizer').addEventListener('click', () => {
-    soundFX.playButtonClick();
+  function openCustomizerModal() {
     customizerModal.classList.remove('hidden');
     renderCustomizerControls();
     if (!avatarPreview) {
       avatarPreview = new AvatarPreview3D(document.getElementById('avatar-preview-host'));
     }
-    avatarPreview.setConfig(profileManager.data.avatar, profileManager.data.equippedCharSkin);
+    refreshCustomizerPreview();
     avatarPreview.start();
+  }
+
+  document.getElementById('btn-open-customizer').addEventListener('click', () => {
+    soundFX.playButtonClick();
+    openCustomizerModal();
   });
 
   const closeCustomizer = () => {
@@ -478,6 +559,15 @@ async function bootstrap() {
   };
   document.getElementById('btn-close-customizer').addEventListener('click', closeCustomizer);
   document.getElementById('btn-done-customizer').addEventListener('click', closeCustomizer);
+  document.getElementById('btn-customizer-to-shop')?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    avatarPreview?.stop();
+    customizerModal.classList.add('hidden');
+    shopModal.classList.remove('hidden');
+    previewedSkinId = profileManager.data.equippedCharSkin || 'char_default';
+    renderSkinShop();
+    shopPreview?.start();
+  });
 
   // ==================== SKIN SHOP (11 UNLOCKABLE SKINS + LIVE 3D MODEL PREVIEW) ====================
   let shopPreview = null;
@@ -508,6 +598,7 @@ async function bootstrap() {
     if (shopPreviewDesc) shopPreviewDesc.textContent = skin.desc;
 
     const unlocked = profileManager.isUnlocked(skin.id);
+    const isDefault = skin.id === 'char_default' || skin.id === 'dice_default';
     const equipped =
       skin.type === 'character'
         ? profileManager.data.equippedCharSkin === skin.id
@@ -518,12 +609,14 @@ async function bootstrap() {
       shopPreviewPrice.textContent = equipped
         ? '✓ กำลังสวมใส่'
         : unlocked
-          ? '✓ ปลดล็อกแล้ว'
+          ? '✓ ซื้อแล้ว (อยู่ในตู้แต่งตัว)'
           : `💰 ${skin.cost} แต้ม`;
     }
     if (btnShopPreviewAction) {
       btnShopPreviewAction.textContent = equipped
-        ? '✓ กำลังใช้งาน'
+        ? isDefault
+          ? '✓ ค่าเริ่มต้น'
+          : 'ถอดสกินออก'
         : unlocked
           ? 'สวมใส่เลย'
           : `🔓 ซื้อปลดล็อก (${skin.cost} แต้ม)`;
@@ -532,7 +625,7 @@ async function bootstrap() {
         : unlocked || canAfford
           ? 'primary-btn'
           : 'secondary-btn';
-      btnShopPreviewAction.disabled = equipped;
+      btnShopPreviewAction.disabled = equipped && isDefault;
       btnShopPreviewAction.onclick = () => handleShopBuyOrEquip(skin.id, btnShopPreviewAction);
     }
 
@@ -543,7 +636,16 @@ async function bootstrap() {
   }
 
   function handleShopBuyOrEquip(skinId, feedbackBtn = null) {
-    const res = profileManager.buyOrEquip(skinId);
+    const skin = ALL_SKINS.find((s) => s.id === skinId);
+    const isEquipped =
+      skin &&
+      ((skin.type === 'character' && profileManager.data.equippedCharSkin === skin.id) ||
+        (skin.type === 'dice' && profileManager.data.equippedDiceSkin === skin.id));
+    const isDefault = skinId === 'char_default' || skinId === 'dice_default';
+
+    // If clicking an already-equipped non-default skin -> UNEQUIP back to default!
+    const targetId = isEquipped && !isDefault ? (skin.type === 'character' ? 'char_default' : 'dice_default') : skinId;
+    const res = profileManager.buyOrEquip(targetId);
     if (res.ok) {
       soundFX.playCure();
       dice3D.applySkin(profileManager.getDiceSkinDef());
@@ -567,11 +669,14 @@ async function bootstrap() {
       host.innerHTML = list
         .map((skin) => {
           const unlocked = profileManager.isUnlocked(skin.id);
+          const isDefault = skin.id === 'char_default' || skin.id === 'dice_default';
           const equipped = equippedId === skin.id;
           const canAfford = profileManager.data.points >= skin.cost;
           const isPrev = previewedSkinId === skin.id;
           const btnLabel = equipped
-            ? '✓ ใช้งานอยู่'
+            ? isDefault
+              ? '✓ ค่าเริ่มต้น'
+              : 'ถอดออก'
             : unlocked
               ? 'สวมใส่'
               : `🔓 ${skin.cost} แต้ม`;
@@ -586,7 +691,7 @@ async function bootstrap() {
                 <div class="skin-name">${skin.name}</div>
                 <div class="skin-desc">${skin.desc}</div>
               </div>
-              <button class="${btnClass} full-width" data-skin="${skin.id}" ${equipped ? 'disabled' : ''}>${btnLabel}</button>
+              <button class="${btnClass} full-width" data-skin="${skin.id}" ${equipped && isDefault ? 'disabled' : ''}>${btnLabel}</button>
             </div>`;
         })
         .join('');
@@ -630,6 +735,12 @@ async function bootstrap() {
   document.getElementById('btn-close-shop').addEventListener('click', closeShop);
   shopModal.addEventListener('click', (e) => {
     if (e.target === shopModal) closeShop();
+  });
+  document.getElementById('btn-shop-to-customizer')?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    shopPreview?.stop();
+    shopModal.classList.add('hidden');
+    openCustomizerModal();
   });
 
   // ==================== INTERACTIVE TRY-IT-YOURSELF TUTORIAL ====================
