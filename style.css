@@ -2613,6 +2613,63 @@ body.hand-open .dice-result-badge {
   50% { transform: translateY(-28px) scale(1.18); }
 }
 
+.herb-card.just-drawn {
+  border-color: #fde047;
+  box-shadow: 0 0 0 3px #f59e0b, 0 0 22px 4px rgba(250, 204, 21, 0.78);
+  animation: justDrawnPop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes justDrawnPop {
+  0% { transform: translateY(28px) scale(0.72); opacity: 0.4; }
+  65% { transform: translateY(-16px) scale(1.12); opacity: 1; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+.herb-card-badge.new-card-badge {
+  background: linear-gradient(135deg, #f59e0b, #d97706);
+}
+
+.incoming-card-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: #effcf2;
+  border: 1.5px solid rgba(45, 122, 71, 0.32);
+  border-radius: 13px;
+  padding: 8px 12px;
+  margin-top: 8px;
+}
+
+.incoming-card-preview img {
+  width: 54px;
+  height: 76px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 2px solid #22c55e;
+  flex-shrink: 0;
+}
+
+.incoming-card-preview strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 15px;
+  color: var(--herb-green);
+}
+
+.incoming-card-preview span {
+  display: block;
+  font-size: 12.5px;
+  color: #3f4e43;
+}
+
+.incoming-card-preview small {
+  display: block;
+  font-size: 11.5px;
+  color: #6b5b49;
+  margin-top: 2px;
+}
+
 .herb-card-badge {
   position: absolute;
   top: 5px;

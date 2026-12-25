@@ -87,6 +87,7 @@ export class GameController {
     this.diceBadgeTimer = null;
 
     this.spotlightCureType = null;
+    this.lastDrawnCardUids = new Set();
     this.pendingCureResolver = null;
     this.isGameOver = false;
     this.isBusy = false;
@@ -863,17 +864,19 @@ export class GameController {
       const el = document.createElement('div');
       const isSpotlightMatch = hasSpotlight && card.cureEffect === this.spotlightCureType;
       const curable = isActiveViewer && this.canCardCurePlayer(card, p);
+      const isJustDrawn = this.lastDrawnCardUids?.has(card.uid);
 
       let classes = 'herb-card';
       if (isSpotlightMatch) classes += ' spotlight-cure';
       else if (hasSpotlight) classes += ' dimmed-card';
       else if (curable) classes += ' can-cure';
+      if (isJustDrawn) classes += ' just-drawn';
 
       el.className = classes;
       el.title = `${card.name} — แก้: ${card.curesLabel}`;
       el.innerHTML = `
         <img src="${card.image}" alt="${card.name}" />
-        ${isSpotlightMatch || curable ? '<span class="herb-card-badge">ใช้รักษา +100!</span>' : ''}
+        ${isSpotlightMatch || curable ? '<span class="herb-card-badge">ใช้รักษา +100!</span>' : isJustDrawn ? '<span class="herb-card-badge new-card-badge">✨ จั่วได้ใหม่!</span>' : ''}
       `;
       el.addEventListener('click', () => {
         if (this.pendingCureResolver && isSpotlightMatch) {
@@ -1816,7 +1819,7 @@ export class GameController {
           soundFX.playGood();
           this.showCenterAlert(`🔮 [พลิกผัน] ${title}`, 'กลายเป็นเดินหน้าเพิ่ม 2 ช่อง!', true, 1800);
           await sleep(500);
-          await this.movePlayerSteps(pIdx, 2, false, sid, chainDepth + 1, endTurnAfter);
+          await this.movePlayerSteps(pIdx, 2, true, sid, chainDepth + 1, endTurnAfter);
           return;
         }
         p.hasFoodPoison = true;
@@ -1838,7 +1841,7 @@ export class GameController {
           soundFX.playGood();
           this.showCenterAlert(`🔮 [พลิกผัน] ${title}`, 'กลายเป็นเดินหน้าเพิ่ม 2 ช่อง!', true, 1800);
           await sleep(500);
-          await this.movePlayerSteps(pIdx, 2, false, sid, chainDepth + 1, endTurnAfter);
+          await this.movePlayerSteps(pIdx, 2, true, sid, chainDepth + 1, endTurnAfter);
           return;
         }
         p.hasCapMoveToOne = true;
@@ -1941,7 +1944,7 @@ export class GameController {
           soundFX.playGood();
           this.showCenterAlert(`🔮 [พลิกผัน] ${title}`, `กลายเป็นเดินหน้าเพิ่ม ${forwardSteps} ช่อง!`, true, 1800);
           await sleep(500);
-          await this.movePlayerSteps(pIdx, forwardSteps, false, sid, chainDepth + 1, endTurnAfter);
+          await this.movePlayerSteps(pIdx, forwardSteps, true, sid, chainDepth + 1, endTurnAfter);
           return;
         }
 
@@ -1998,7 +2001,7 @@ export class GameController {
         soundFX.playGood();
         this.showCenterAlert(`${x2Tag}${title}`, `เดินหน้าเพิ่ม ${forwardSteps} ช่องทันที!`, true, 1800);
         await sleep(500);
-        await this.movePlayerSteps(pIdx, forwardSteps, false, sid, chainDepth + 1, endTurnAfter);
+        await this.movePlayerSteps(pIdx, forwardSteps, true, sid, chainDepth + 1, endTurnAfter);
         return;
       }
 
@@ -2110,28 +2113,61 @@ export class GameController {
 
   async grantDrawCards(pIdx, count, title, desc, sid) {
     const p = this.players[pIdx];
-    this.showCenterAlert(title, desc, true, 1700);
     if (p.hasAllergy) {
+      soundFX.playBad();
       this.showCenterAlert('ภูมิแพ้กำเริบ!', 'โดนล็อกไม่ให้จั่วการ์ดใหม่จนกว่าจะใช้ผักหวานป่า', false, 2200);
+      await sleep(700);
       return;
     }
 
     const isLocal = !p.isAI && (!this.online?.active || pIdx === this.online.mySeat);
+    const drawnNames = [];
+
     for (let i = 0; i < count; i++) {
       if (sid !== this.sessionId) return;
       const newCard = this.randomDeckCard();
       if (p.hand.length < this.maxHandSize) {
         p.hand.push(newCard);
+        drawnNames.push(newCard.name);
+        this.lastDrawnCardUids.add(newCard.uid);
         soundFX.playCardDraw();
-        this.renderHand();
-        if (isLocal) this.showHandBriefly();
+
+        if (isLocal) {
+          this.setMobileHandTab('herbs');
+          this.renderHand();
+          this.showHandBriefly();
+          const tray = document.querySelector('.hand-tray');
+          if (tray) tray.scrollLeft = tray.scrollWidth;
+        } else {
+          this.renderHand();
+        }
+
+        // Immediately announce exact drawn card(s) so player sees it happen right away!
+        this.showCenterAlert(
+          `🃏 ${title}`,
+          `${p.name} จั่วได้ "${drawnNames.join('", "')}" เข้ามือทันที! (${p.hand.length}/${this.maxHandSize} ใบ)`,
+          true,
+          2300
+        );
+        await sleep(isLocal ? 950 : 650);
       } else if (p.isAI) {
         // AI keeps current hand when full -> +100 bonus!
         p.keepHandCount++;
         this.awardPoints(p, SCORE_VALUES.KEEP_HAND_NO_CHANGE);
+        this.showCenterAlert(`💎 ${p.name} มือเต็มไม่เปลี่ยนการ์ด (+100 แต้ม!)`, desc, true, 1800);
+        await sleep(650);
       } else if (isLocal) {
+        this.showCenterAlert(`🃏 ${title}`, `${p.name} จั่วได้ "${newCard.name}" (มือเต็ม เลือกสลับหรือรับ +100 แต้ม!)`, true, 2200);
         await this.promptSwapFullHand(pIdx, newCard, sid);
       }
+    }
+
+    // Clear "new" highlight after a moment
+    if (drawnNames.length > 0) {
+      setTimeout(() => {
+        this.lastDrawnCardUids.clear();
+        this.renderHand();
+      }, 2400);
     }
   }
 
@@ -2158,6 +2194,7 @@ export class GameController {
             this.dom.choiceModal.classList.add('hidden');
             if (p.acts.length >= MAX_ACTS) p.acts.shift();
             p.acts.push(act);
+            this.setMobileHandTab('acts');
             this.renderHand();
             this.showHandBriefly();
             this.showCenterAlert('ได้รับการ์ดอาหารเหนือ!', `${p.name} เลือกรับ "${act.name}"`, true, 1700);
@@ -2196,9 +2233,14 @@ export class GameController {
           this.dom.choiceModal.classList.add('hidden');
           if (p.hand.length < this.maxHandSize) {
             p.hand.push(card);
+            this.lastDrawnCardUids.add(card.uid);
+            this.setMobileHandTab('herbs');
             this.renderHand();
             this.showHandBriefly();
-            this.showCenterAlert('จั่วการ์ดสำเร็จ!', `ได้รับการ์ด "${card.name}" เข้ามือแล้ว`, true, 1700);
+            const tray = document.querySelector('.hand-tray');
+            if (tray) tray.scrollLeft = tray.scrollWidth;
+            this.showCenterAlert('จั่วการ์ดสำเร็จ!', `ได้รับการ์ด "${card.name}" เข้ามือแล้ว`, true, 1900);
+            setTimeout(() => { this.lastDrawnCardUids.clear(); this.renderHand(); }, 2400);
           } else {
             await this.promptSwapFullHand(pIdx, card, sid);
           }
@@ -2224,7 +2266,16 @@ export class GameController {
     return new Promise((resolve) => {
       if (sid !== this.sessionId) return resolve();
       this.dom.choiceTitle.textContent = '🃏 การ์ดบนมือเต็มแล้ว (5/5)';
-      this.dom.choiceDesc.textContent = `ได้การ์ดใหม่ "${incomingCard.name}" — เลือกทิ้ง 1 ใบเพื่อสลับ หรือเก็บชุดเดิมเพื่อรับ +100 แต้ม!`;
+      this.dom.choiceDesc.innerHTML = `
+        <div class="incoming-card-preview">
+          <img src="${incomingCard.image}" alt="${incomingCard.name}" />
+          <div>
+            <strong>จั่วได้: ${incomingCard.name}</strong>
+            <span>แก้: ${incomingCard.curesLabel}</span>
+            <small>เลือกทิ้งการ์ดในมือ 1 ใบเพื่อรับใบนี้ หรือเก็บชุดเดิมรับ +100 แต้ม!</small>
+          </div>
+        </div>
+      `;
       this.dom.choiceCards.innerHTML = '';
       this.dom.choiceActions.innerHTML = `<button class="secondary-btn" id="btn-keep-hand">💎 เก็บการ์ดเดิมไม่เปลี่ยน (+100 แต้ม!)</button>`;
 
@@ -2238,10 +2289,13 @@ export class GameController {
         el.onclick = () => {
           soundFX.playCardSelect();
           p.hand.splice(idx, 1, incomingCard);
+          this.lastDrawnCardUids.add(incomingCard.uid);
           this.dom.choiceModal.classList.add('hidden');
+          this.setMobileHandTab('herbs');
           this.renderHand();
           this.showHandBriefly();
-          this.showCenterAlert('สลับการ์ดสำเร็จ!', `รับการ์ด "${incomingCard.name}" เข้ามือแล้ว`, true, 1700);
+          this.showCenterAlert('สลับการ์ดสำเร็จ!', `รับการ์ด "${incomingCard.name}" เข้ามือแล้ว`, true, 1900);
+          setTimeout(() => { this.lastDrawnCardUids.clear(); this.renderHand(); }, 2400);
           resolve();
         };
         this.dom.choiceCards.appendChild(el);
