@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=10" />
   <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
   <script type="importmap">
     {
@@ -314,12 +314,29 @@
           <button id="btn-close-shop" class="close-modal-btn">✕</button>
         </div>
       </div>
-      <p class="setup-sub">สะสมแต้มจากการรักษาอาการ (+100), ไม่เปลี่ยนการ์ด (+100) และเข้าเส้นชัย เพื่อปลดล็อกสกินสุดเท่!</p>
+      <p class="setup-sub">แตะที่สกินใดก็ได้เพื่อหมุนดูโมเดล 3D ก่อนตัดสินใจซื้อ! สะสมแต้มจากการรักษาอาการ (+100) และเข้าเส้นชัย</p>
 
-      <h3 class="shop-section-title">🧍 สกินตัวละคร</h3>
+      <!-- Live Interactive 3D Model Preview Stage (Character & Dice Skins) -->
+      <div class="shop-preview-stage">
+        <div class="shop-preview-canvas-col">
+          <div id="shop-preview-host" class="shop-preview-host"></div>
+          <span class="shop-spin-hint">👆 ลากเพื่อหมุนดู 360°</span>
+        </div>
+        <div class="shop-preview-info">
+          <span id="shop-preview-type" class="shop-preview-badge">🧍 สกินตัวละคร</span>
+          <h3 id="shop-preview-name" class="shop-preview-name">นักผจญภัยสมุนไพร</h3>
+          <p id="shop-preview-desc" class="shop-preview-desc">ชุดเริ่มต้นสุดคลาสสิก ปรับแต่งสีและหน้าตาได้อิสระ</p>
+          <div class="shop-preview-cta-row">
+            <span id="shop-preview-price" class="shop-preview-price">ฟรี</span>
+            <button id="btn-shop-preview-action" class="primary-btn">✓ กำลังใช้งาน</button>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="shop-section-title">🧍 สกินตัวละคร (แตะเพื่อดูโมเดล 3D)</h3>
       <div id="shop-char-grid" class="shop-grid"></div>
 
-      <h3 class="shop-section-title" style="margin-top:16px">🎲 สกินลูกเต๋า 3D</h3>
+      <h3 class="shop-section-title" style="margin-top:14px">🎲 สกินลูกเต๋า 3D (แตะเพื่อดูโมเดล 3D)</h3>
       <div id="shop-dice-grid" class="shop-grid"></div>
     </div>
   </section>
@@ -410,6 +427,7 @@
     </div>
     <div id="arena-video-frame-wrap" class="arena-video-frame-wrap">
       <iframe id="arena-video-iframe" src="" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+      <div class="arena-video-drag-placeholder">✋ กำลังย้าย / ปรับขนาด...</div>
     </div>
     <div class="arena-video-footer">
       <span class="arena-video-footer-hint">ลากหัวแถบเพื่อย้าย</span>
@@ -616,6 +634,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=8"></script>
+  <script type="module" src="js/main.js?v=10"></script>
 </body>
 </html>

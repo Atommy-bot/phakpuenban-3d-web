@@ -406,9 +406,97 @@ html, body {
   border-color: var(--herb-green);
 }
 
-/* Skin Shop Modal */
+/* Skin Shop Modal + Live 3D Model Preview Stage */
 .shop-modal-box {
-  width: min(95vw, 720px);
+  width: min(95vw, 760px);
+}
+
+.shop-preview-stage {
+  display: grid;
+  grid-template-columns: 196px 1fr;
+  gap: 16px;
+  align-items: center;
+  background: linear-gradient(135deg, #f3faf0, #faf5e8);
+  border: 2px solid var(--wood-light);
+  border-radius: 18px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  box-shadow: inset 0 2px 10px rgba(45, 122, 71, 0.08);
+}
+
+.shop-preview-canvas-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.shop-preview-host {
+  width: 186px;
+  height: 186px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 2px solid rgba(45, 122, 71, 0.35);
+  box-shadow: 0 8px 20px rgba(20, 36, 20, 0.16);
+  background: #eef7ea;
+}
+
+.shop-spin-hint {
+  font-size: 11px;
+  color: #6b5b49;
+  font-weight: 600;
+}
+
+.shop-preview-info {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.shop-preview-badge {
+  display: inline-block;
+  width: fit-content;
+  background: var(--herb-mint);
+  color: var(--herb-green);
+  border: 1px solid rgba(45, 122, 71, 0.3);
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.shop-preview-name {
+  font-family: var(--font-display);
+  font-size: 20px;
+  color: var(--wood-dark);
+  line-height: 1.2;
+}
+
+.shop-preview-desc {
+  font-size: 13.5px;
+  color: #5b4b3a;
+  line-height: 1.45;
+}
+
+.shop-preview-cta-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.shop-preview-price {
+  background: #fef3c7;
+  color: #92400e;
+  border: 1px solid #f59e0b;
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  font-weight: 700;
 }
 
 .shop-section-title {
@@ -420,7 +508,7 @@ html, body {
 
 .shop-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(175px, 1fr));
   gap: 10px;
 }
 
@@ -428,17 +516,52 @@ html, body {
   background: #faf6ec;
   border: 2px solid rgba(125, 90, 59, 0.22);
   border-radius: 14px;
-  padding: 12px;
+  padding: 10px 11px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
   gap: 8px;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.skin-card:hover {
+  transform: translateY(-2px);
+  border-color: #f59e0b;
+}
+
+.skin-card.previewing {
+  border-color: #f59e0b;
+  background: #fffbeb;
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.28);
 }
 
 .skin-card.equipped {
   background: #ecfdf5;
   border-color: #22c55e;
   box-shadow: 0 4px 14px rgba(34, 197, 94, 0.22);
+}
+
+.skin-card.equipped.previewing {
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.35), 0 4px 14px rgba(34, 197, 94, 0.25);
+}
+
+.skin-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.skin-preview-tag {
+  font-family: var(--font-display);
+  font-size: 10.5px;
+  color: var(--herb-green);
+  background: rgba(45, 122, 71, 0.1);
+  border-radius: 999px;
+  padding: 2px 7px;
+  font-weight: 600;
 }
 
 .skin-icon {
@@ -1877,20 +2000,23 @@ html, body {
   gap: 8px;
 }
 
-/* Board YouTube Cinema Widget (Draggable & Resizable) */
+/* Board YouTube Cinema Widget (GPU-transform positioned — zero Chrome Android ghost cutout!) */
 .arena-video-panel {
   position: fixed;
-  bottom: 20px;
-  left: 16px;
+  top: 0;
+  left: 0;
   z-index: 36;
   width: 340px;
   min-width: 170px;
-  max-width: min(94vw, 780px);
-  background: rgba(38, 28, 19, 0.95);
+  max-width: min(94vw, 760px);
+  background: rgba(38, 28, 19, 0.96);
   border: 2px solid var(--wood-light);
   border-radius: 16px;
   overflow: hidden;
   box-shadow: 0 14px 36px rgba(0, 0, 0, 0.44);
+  will-change: transform;
+  isolation: isolate;
+  contain: layout paint;
 }
 
 .arena-video-panel.interacting {
@@ -1898,7 +2024,26 @@ html, body {
 }
 
 .arena-video-panel.interacting iframe {
+  visibility: hidden !important;
   pointer-events: none;
+}
+
+.arena-video-drag-placeholder {
+  display: none;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  background: rgba(24, 18, 12, 0.92);
+  color: #fde68a;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.arena-video-panel.interacting .arena-video-drag-placeholder {
+  display: flex;
 }
 
 .arena-video-header {
@@ -1952,6 +2097,7 @@ html, body {
 }
 
 .arena-video-frame-wrap {
+  position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   background: #000;
@@ -3062,13 +3208,28 @@ kbd {
   .center-alert-desc {
     font-size: 12px;
   }
-  .arena-video-panel {
-    bottom: 116px;
-    left: 8px;
-  }
   .modal-box {
     padding: 16px 16px;
     border-radius: 18px;
+  }
+  .shop-preview-stage {
+    grid-template-columns: 132px 1fr;
+    gap: 10px;
+    padding: 10px;
+  }
+  .shop-preview-host {
+    width: 128px;
+    height: 128px;
+  }
+  .shop-preview-name {
+    font-size: 16px;
+  }
+  .shop-preview-desc {
+    font-size: 12px;
+  }
+  .shop-grid {
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
   }
 }
 
@@ -3509,8 +3670,20 @@ kbd {
     padding: 6px 12px;
     gap: 8px;
   }
-  .arena-video-panel {
-    bottom: 52px;
-    left: 6px;
+  .shop-preview-stage {
+    grid-template-columns: 124px 1fr;
+    gap: 10px;
+    padding: 8px 10px;
+    margin-bottom: 10px;
+  }
+  .shop-preview-host {
+    width: 118px;
+    height: 118px;
+  }
+  .shop-preview-name {
+    font-size: 15px;
+  }
+  .shop-preview-desc {
+    font-size: 11.5px;
   }
 }

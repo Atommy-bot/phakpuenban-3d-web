@@ -14,8 +14,9 @@ import {
   CHEEK_STYLES,
   CHARACTER_SKINS,
   DICE_SKINS,
+  ALL_SKINS,
 } from './profile.js';
-import { AvatarPreview3D } from './character.js';
+import { AvatarPreview3D, ShopPreview3D } from './character.js?v=10';
 import { soundFX } from './audio.js';
 import { youtubePlayer } from './youtube.js';
 
@@ -478,7 +479,87 @@ async function bootstrap() {
   document.getElementById('btn-close-customizer').addEventListener('click', closeCustomizer);
   document.getElementById('btn-done-customizer').addEventListener('click', closeCustomizer);
 
-  // ==================== SKIN SHOP (11 UNLOCKABLE SKINS) ====================
+  // ==================== SKIN SHOP (11 UNLOCKABLE SKINS + LIVE 3D MODEL PREVIEW) ====================
+  let shopPreview = null;
+  let previewedSkinId = profileManager.data.equippedCharSkin || 'char_default';
+
+  const shopPreviewType = document.getElementById('shop-preview-type');
+  const shopPreviewName = document.getElementById('shop-preview-name');
+  const shopPreviewDesc = document.getElementById('shop-preview-desc');
+  const shopPreviewPrice = document.getElementById('shop-preview-price');
+  const btnShopPreviewAction = document.getElementById('btn-shop-preview-action');
+
+  function updateShopPreviewModel(skinId) {
+    const skin = ALL_SKINS.find((s) => s.id === skinId) || CHARACTER_SKINS[0];
+    previewedSkinId = skin.id;
+
+    if (!shopPreview) {
+      shopPreview = new ShopPreview3D(document.getElementById('shop-preview-host'));
+    }
+    if (skin.type === 'character') {
+      shopPreview.showCharacterSkin(profileManager.data.avatar, skin.id);
+      if (shopPreviewType) shopPreviewType.textContent = '🧍 สกินตัวละคร 3D';
+    } else {
+      shopPreview.showDiceSkin(skin);
+      if (shopPreviewType) shopPreviewType.textContent = '🎲 สกินลูกเต๋า 3D';
+    }
+
+    if (shopPreviewName) shopPreviewName.textContent = `${skin.icon} ${skin.name}`;
+    if (shopPreviewDesc) shopPreviewDesc.textContent = skin.desc;
+
+    const unlocked = profileManager.isUnlocked(skin.id);
+    const equipped =
+      skin.type === 'character'
+        ? profileManager.data.equippedCharSkin === skin.id
+        : profileManager.data.equippedDiceSkin === skin.id;
+    const canAfford = profileManager.data.points >= skin.cost;
+
+    if (shopPreviewPrice) {
+      shopPreviewPrice.textContent = equipped
+        ? '✓ กำลังสวมใส่'
+        : unlocked
+          ? '✓ ปลดล็อกแล้ว'
+          : `💰 ${skin.cost} แต้ม`;
+    }
+    if (btnShopPreviewAction) {
+      btnShopPreviewAction.textContent = equipped
+        ? '✓ กำลังใช้งาน'
+        : unlocked
+          ? 'สวมใส่เลย'
+          : `🔓 ซื้อปลดล็อก (${skin.cost} แต้ม)`;
+      btnShopPreviewAction.className = equipped
+        ? 'secondary-btn'
+        : unlocked || canAfford
+          ? 'primary-btn'
+          : 'secondary-btn';
+      btnShopPreviewAction.disabled = equipped;
+      btnShopPreviewAction.onclick = () => handleShopBuyOrEquip(skin.id, btnShopPreviewAction);
+    }
+
+    // Highlight active preview card in the grid
+    document.querySelectorAll('#shop-modal .skin-card').forEach((c) => {
+      c.classList.toggle('previewing', c.dataset.skinCard === skin.id);
+    });
+  }
+
+  function handleShopBuyOrEquip(skinId, feedbackBtn = null) {
+    const res = profileManager.buyOrEquip(skinId);
+    if (res.ok) {
+      soundFX.playCure();
+      dice3D.applySkin(profileManager.getDiceSkinDef());
+      renderSkinShop();
+    } else {
+      soundFX.playError();
+      if (feedbackBtn) {
+        const orig = feedbackBtn.textContent;
+        feedbackBtn.textContent = res.msg;
+        setTimeout(() => {
+          if (feedbackBtn.textContent === res.msg) feedbackBtn.textContent = orig;
+        }, 1400);
+      }
+    }
+  }
+
   function renderSkinShop() {
     refreshPointsUI();
     const renderGrid = (hostId, list, equippedId) => {
@@ -488,16 +569,20 @@ async function bootstrap() {
           const unlocked = profileManager.isUnlocked(skin.id);
           const equipped = equippedId === skin.id;
           const canAfford = profileManager.data.points >= skin.cost;
+          const isPrev = previewedSkinId === skin.id;
           const btnLabel = equipped
-            ? '✓ กำลังใช้งาน'
+            ? '✓ ใช้งานอยู่'
             : unlocked
               ? 'สวมใส่'
-              : `🔓 ปลดล็อก (${skin.cost} แต้ม)`;
+              : `🔓 ${skin.cost} แต้ม`;
           const btnClass = equipped ? 'secondary-btn' : unlocked || canAfford ? 'primary-btn' : 'secondary-btn';
           return `
-            <div class="skin-card${equipped ? ' equipped' : ''}">
+            <div class="skin-card${equipped ? ' equipped' : ''}${isPrev ? ' previewing' : ''}" data-skin-card="${skin.id}">
               <div>
-                <div class="skin-icon">${skin.icon}</div>
+                <div class="skin-card-top">
+                  <span class="skin-icon">${skin.icon}</span>
+                  <span class="skin-preview-tag">👁️ ดู 3D</span>
+                </div>
                 <div class="skin-name">${skin.name}</div>
                 <div class="skin-desc">${skin.desc}</div>
               </div>
@@ -506,34 +591,45 @@ async function bootstrap() {
         })
         .join('');
 
+      // Tapping anywhere on the card switches the Live 3D Model Preview immediately!
+      host.querySelectorAll('.skin-card[data-skin-card]').forEach((cardEl) => {
+        cardEl.addEventListener('click', (e) => {
+          if (e.target.closest('button[data-skin]')) return;
+          soundFX.playButtonClick();
+          updateShopPreviewModel(cardEl.dataset.skinCard);
+        });
+      });
+
       host.querySelectorAll('button[data-skin]').forEach((btn) => {
-        btn.onclick = () => {
-          const res = profileManager.buyOrEquip(btn.dataset.skin);
-          if (res.ok) {
-            soundFX.playCure();
-            dice3D.applySkin(profileManager.getDiceSkinDef());
-            renderSkinShop();
-          } else {
-            soundFX.playError();
-            btn.textContent = res.msg;
-            setTimeout(() => renderSkinShop(), 1400);
-          }
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          updateShopPreviewModel(btn.dataset.skin);
+          handleShopBuyOrEquip(btn.dataset.skin, btn);
         };
       });
     };
 
     renderGrid('shop-char-grid', CHARACTER_SKINS, profileManager.data.equippedCharSkin);
     renderGrid('shop-dice-grid', DICE_SKINS, profileManager.data.equippedDiceSkin);
+    updateShopPreviewModel(previewedSkinId);
   }
 
   document.getElementById('btn-open-shop').addEventListener('click', () => {
     soundFX.playButtonClick();
-    renderSkinShop();
     shopModal.classList.remove('hidden');
+    previewedSkinId = profileManager.data.equippedCharSkin || 'char_default';
+    renderSkinShop();
+    shopPreview?.start();
   });
-  document.getElementById('btn-close-shop').addEventListener('click', () => {
+
+  const closeShop = () => {
     soundFX.playButtonClick();
+    shopPreview?.stop();
     shopModal.classList.add('hidden');
+  };
+  document.getElementById('btn-close-shop').addEventListener('click', closeShop);
+  shopModal.addEventListener('click', (e) => {
+    if (e.target === shopModal) closeShop();
   });
 
   // ==================== INTERACTIVE TRY-IT-YOURSELF TUTORIAL ====================
@@ -664,7 +760,7 @@ async function bootstrap() {
     }
   });
 
-  // Optional Board Arena YouTube Cinema Video (Draggable & Freely Resizable!)
+  // Optional Board Arena YouTube Cinema Video (GPU-safe transform positioning for Chrome Mobile — ZERO ghost box!)
   const ytArenaInput = document.getElementById('yt-arena-input');
   const arenaVideoPanel = document.getElementById('arena-video-panel');
   const arenaVideoHeader = document.getElementById('arena-video-header');
@@ -672,108 +768,135 @@ async function bootstrap() {
   const arenaVideoFrameWrap = document.getElementById('arena-video-frame-wrap');
   const arenaVideoResizeHandle = document.getElementById('arena-video-resize-handle');
 
-  let arenaVidWidth = window.innerWidth < 820 ? Math.min(260, Math.round(window.innerWidth * 0.72)) : 340;
+  let arenaVidWidth = window.innerWidth < 820 ? Math.min(250, Math.round(window.innerWidth * 0.68)) : 340;
+  let arenaVidX = 12;
+  let arenaVidY = Math.max(54, window.innerHeight - 280);
+  let arenaVidInitialized = false;
 
-  function clampArenaVideoPosition() {
+  function applyArenaVideoTransform() {
+    arenaVideoPanel.style.width = `${Math.round(arenaVidWidth)}px`;
+    arenaVideoPanel.style.transform = `translate3d(${Math.round(arenaVidX)}px, ${Math.round(arenaVidY)}px, 0)`;
+  }
+
+  // Force Chrome Mobile WebGL+Iframe compositor to cleanly resync video surface after resize/move
+  function resyncVideoSurface() {
     if (arenaVideoPanel.classList.contains('hidden')) return;
-    const maxW = Math.max(180, Math.min(780, window.innerWidth - 16));
-    arenaVidWidth = Math.max(170, Math.min(maxW, arenaVidWidth));
-    arenaVideoPanel.style.width = `${arenaVidWidth}px`;
+    arenaVideoIframe.style.visibility = 'hidden';
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        if (!arenaVideoPanel.classList.contains('interacting')) {
+          arenaVideoIframe.style.visibility = '';
+        }
+      });
+    });
+  }
 
-    // Keep the entire video panel (including bottom resize handle) inside the viewport!
-    if (arenaVideoPanel.dataset.positioned === '1') {
-      const rect = arenaVideoPanel.getBoundingClientRect();
-      const clampedLeft = Math.max(6, Math.min(window.innerWidth - rect.width - 6, rect.left));
-      const clampedTop = Math.max(6, Math.min(window.innerHeight - rect.height - 6, rect.top));
-      arenaVideoPanel.style.left = `${clampedLeft}px`;
-      arenaVideoPanel.style.top = `${clampedTop}px`;
-      arenaVideoPanel.style.bottom = 'auto';
-      arenaVideoPanel.style.right = 'auto';
+  function clampArenaVideoPosition(reinitDefault = false) {
+    if (arenaVideoPanel.classList.contains('hidden')) return;
+    const vw = window.visualViewport?.width || window.innerWidth;
+    const vh = window.visualViewport?.height || window.innerHeight;
+    const maxW = Math.max(170, Math.min(760, vw - 16));
+    arenaVidWidth = Math.max(170, Math.min(maxW, arenaVidWidth));
+    arenaVideoPanel.style.width = `${Math.round(arenaVidWidth)}px`;
+
+    const estH = arenaVideoPanel.offsetHeight || Math.round((arenaVidWidth * 9) / 16 + 66);
+    if (reinitDefault || !arenaVidInitialized) {
+      arenaVidX = Math.max(8, Math.min(vw - arenaVidWidth - 8, 12));
+      const bottomSafe = vw < 820 ? 115 : 24;
+      arenaVidY = Math.max(52, vh - estH - bottomSafe);
+      arenaVidInitialized = true;
+    } else {
+      arenaVidX = Math.max(6, Math.min(vw - arenaVidWidth - 6, arenaVidX));
+      arenaVidY = Math.max(6, Math.min(vh - Math.min(estH, vh - 12) - 6, arenaVidY));
     }
+    applyArenaVideoTransform();
   }
 
   function stepArenaVideoSize(deltaPx) {
     soundFX.playButtonClick();
     arenaVideoFrameWrap.classList.remove('hidden');
+    document.getElementById('btn-min-arena-video').textContent = '▾';
     arenaVidWidth += deltaPx;
-    clampArenaVideoPosition();
+    clampArenaVideoPosition(false);
+    resyncVideoSurface();
   }
 
-  // Drag header to move video panel
   let vidDragState = null;
+  let vidResizeState = null;
+
+  function stopVidInteraction() {
+    const wasActive = Boolean(vidDragState || vidResizeState || arenaVideoPanel.classList.contains('interacting'));
+    vidDragState = null;
+    vidResizeState = null;
+    arenaVideoPanel.classList.remove('interacting');
+    if (wasActive) {
+      clampArenaVideoPosition(false);
+      resyncVideoSurface();
+    }
+  }
+
+  // Drag header to move video panel (hides iframe during drag so Chrome Android NEVER leaves ghost rectangle!)
   arenaVideoHeader.addEventListener('pointerdown', (e) => {
     if (e.target.closest('button')) return;
     e.preventDefault();
-    const rect = arenaVideoPanel.getBoundingClientRect();
-    arenaVideoPanel.dataset.positioned = '1';
-    arenaVideoPanel.style.left = `${rect.left}px`;
-    arenaVideoPanel.style.top = `${rect.top}px`;
-    arenaVideoPanel.style.bottom = 'auto';
-    arenaVideoPanel.style.right = 'auto';
     arenaVideoPanel.classList.add('interacting');
     vidDragState = {
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      origLeft: rect.left,
-      origTop: rect.top,
+      origX: arenaVidX,
+      origY: arenaVidY,
     };
     arenaVideoHeader.setPointerCapture?.(e.pointerId);
   });
 
-  // Drag bottom-right corner handle to freely resize video panel
-  let vidResizeState = null;
+  // Drag bottom-right footer handle to freely resize video panel
   arenaVideoResizeHandle.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     e.stopPropagation();
-    const rect = arenaVideoPanel.getBoundingClientRect();
-    arenaVideoPanel.dataset.positioned = '1';
-    arenaVideoPanel.style.left = `${rect.left}px`;
-    arenaVideoPanel.style.top = `${rect.top}px`;
-    arenaVideoPanel.style.bottom = 'auto';
-    arenaVideoPanel.style.right = 'auto';
     arenaVideoPanel.classList.add('interacting');
     arenaVideoFrameWrap.classList.remove('hidden');
+    document.getElementById('btn-min-arena-video').textContent = '▾';
     vidResizeState = {
       pointerId: e.pointerId,
       startX: e.clientX,
-      origWidth: rect.width,
+      origWidth: arenaVidWidth,
     };
     arenaVideoResizeHandle.setPointerCapture?.(e.pointerId);
   });
 
   window.addEventListener('pointermove', (e) => {
+    const vw = window.visualViewport?.width || window.innerWidth;
+    const vh = window.visualViewport?.height || window.innerHeight;
     if (vidDragState && e.pointerId === vidDragState.pointerId) {
-      const rect = arenaVideoPanel.getBoundingClientRect();
-      const nextLeft = Math.max(6, Math.min(window.innerWidth - rect.width - 6, vidDragState.origLeft + (e.clientX - vidDragState.startX)));
-      const nextTop = Math.max(6, Math.min(window.innerHeight - 44, vidDragState.origTop + (e.clientY - vidDragState.startY)));
-      arenaVideoPanel.style.left = `${nextLeft}px`;
-      arenaVideoPanel.style.top = `${nextTop}px`;
+      const h = arenaVideoPanel.offsetHeight || 180;
+      arenaVidX = Math.max(6, Math.min(vw - arenaVidWidth - 6, vidDragState.origX + (e.clientX - vidDragState.startX)));
+      arenaVidY = Math.max(6, Math.min(vh - h - 6, vidDragState.origY + (e.clientY - vidDragState.startY)));
+      applyArenaVideoTransform();
     } else if (vidResizeState && e.pointerId === vidResizeState.pointerId) {
       const dx = e.clientX - vidResizeState.startX;
-      const rect = arenaVideoPanel.getBoundingClientRect();
-      const maxAvailableW = Math.max(180, Math.min(780, window.innerWidth - rect.left - 8));
+      const maxAvailableW = Math.max(170, Math.min(760, vw - arenaVidX - 8));
       arenaVidWidth = Math.max(170, Math.min(maxAvailableW, vidResizeState.origWidth + dx));
-      arenaVideoPanel.style.width = `${Math.round(arenaVidWidth)}px`;
+      applyArenaVideoTransform();
     }
   });
 
-  const endVidInteraction = (e) => {
-    if (vidDragState && e.pointerId === vidDragState.pointerId) {
-      vidDragState = null;
-      arenaVideoPanel.classList.remove('interacting');
+  window.addEventListener('pointerup', (e) => {
+    if ((vidDragState && e.pointerId === vidDragState.pointerId) || (vidResizeState && e.pointerId === vidResizeState.pointerId)) {
+      stopVidInteraction();
     }
-    if (vidResizeState && e.pointerId === vidResizeState.pointerId) {
-      vidResizeState = null;
-      arenaVideoPanel.classList.remove('interacting');
-    }
-  };
-  window.addEventListener('pointerup', endVidInteraction);
-  window.addEventListener('pointercancel', endVidInteraction);
-  window.addEventListener('resize', clampArenaVideoPosition);
+  });
+  window.addEventListener('pointercancel', stopVidInteraction);
+  window.addEventListener('blur', stopVidInteraction);
+  arenaVideoHeader.addEventListener('lostpointercapture', stopVidInteraction);
+  arenaVideoResizeHandle.addEventListener('lostpointercapture', stopVidInteraction);
+  window.addEventListener('resize', () => {
+    clampArenaVideoPosition(false);
+    resyncVideoSurface();
+  });
 
-  document.getElementById('btn-size-down-video').addEventListener('click', () => stepArenaVideoSize(-65));
-  document.getElementById('btn-size-up-video').addEventListener('click', () => stepArenaVideoSize(65));
+  document.getElementById('btn-size-down-video').addEventListener('click', () => stepArenaVideoSize(-55));
+  document.getElementById('btn-size-up-video').addEventListener('click', () => stepArenaVideoSize(55));
 
   document.getElementById('btn-apply-arena-video').addEventListener('click', () => {
     const embedUrl = youtubePlayer.buildArenaEmbedUrl(ytArenaInput.value);
@@ -785,16 +908,20 @@ async function bootstrap() {
     soundFX.playGood();
     arenaVideoIframe.src = embedUrl;
     arenaVideoFrameWrap.classList.remove('hidden');
-    arenaVideoPanel.classList.remove('hidden');
-    clampArenaVideoPosition();
+    document.getElementById('btn-min-arena-video').textContent = '▾';
+    arenaVideoPanel.classList.remove('hidden', 'interacting');
+    arenaVidWidth = window.innerWidth < 820 ? Math.min(250, Math.round(window.innerWidth * 0.68)) : 340;
+    clampArenaVideoPosition(true);
     closePause();
-    controller.showCenterAlert('📺 เปิดคลิป YouTube ข้างสนามแล้ว!', 'ลากหัวแถบเพื่อย้าย และลากมุมขวาล่าง ⤡ หรือกด −/+ เพื่อปรับขนาดได้เลย', true, 2800);
+    controller.showCenterAlert('📺 เปิดคลิป YouTube ข้างสนามแล้ว!', 'ลากหัวแถบเพื่อย้าย และลากปุ่ม ⤡ ปรับขนาด หรือกด −/+ ได้เลย', true, 2600);
   });
 
   const closeArenaVideo = () => {
     soundFX.playButtonClick();
+    stopVidInteraction();
     arenaVideoIframe.src = '';
     arenaVideoPanel.classList.add('hidden');
+    arenaVidInitialized = false;
   };
   document.getElementById('btn-clear-arena-video').addEventListener('click', closeArenaVideo);
   document.getElementById('btn-close-arena-video').addEventListener('click', closeArenaVideo);
@@ -802,6 +929,7 @@ async function bootstrap() {
     soundFX.playButtonClick();
     const isHidden = arenaVideoFrameWrap.classList.toggle('hidden');
     document.getElementById('btn-min-arena-video').textContent = isHidden ? '▴' : '▾';
+    clampArenaVideoPosition(false);
   });
 
   // ==================== MOBILE COLLAPSIBLE TOOLBARS & TOUCH PAINT TOGGLE ====================

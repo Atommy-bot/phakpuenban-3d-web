@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DICE_TEXTURES } from './config.js';
 
 const faceTextureCache = new Map();
 
@@ -549,6 +550,183 @@ export class AvatarPreview3D {
       if (this.char) {
         this.char.rotation.y = Math.sin(t * 0.9) * 0.75;
         animateCartoonCharacter(this.char, t, true, 0);
+      }
+      this.renderer.render(this.scene, this.camera);
+    };
+    loop();
+  }
+
+  stop() {
+    this.running = false;
+  }
+}
+
+const SHOP_RAINBOW_TINTS = ['#fda4af', '#fdba74', '#fde047', '#86efac', '#93c5fd', '#d8b4fe'];
+const SHOP_DICE_FACE_INDICES = [1, 4, 0, 5, 2, 3];
+
+// Interactive 3D Model Previewer for the Skin Shop (previews BOTH Character Skins & 3D Dice Skins before buying!)
+export class ShopPreview3D {
+  constructor(canvasHost) {
+    this.host = canvasHost;
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color('#eef7ea');
+
+    const w = Math.max(120, canvasHost.clientWidth || 200);
+    const h = Math.max(120, canvasHost.clientHeight || 200);
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 30);
+    this.camera.position.set(0, 1.55, 4.1);
+    this.camera.lookAt(0, 1.0, 0);
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setSize(w, h);
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.style.touchAction = 'none';
+    this.renderer.domElement.style.cursor = 'grab';
+    canvasHost.innerHTML = '';
+    canvasHost.appendChild(this.renderer.domElement);
+
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8ab37d', 1.15));
+    const dir = new THREE.DirectionalLight('#fff8eb', 1.3);
+    dir.position.set(3, 5, 4);
+    this.scene.add(dir);
+    const rim = new THREE.DirectionalLight('#c4e4ff', 0.55);
+    rim.position.set(-3, 2, -3);
+    this.scene.add(rim);
+
+    // Pedestal
+    this.pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.92, 1.02, 0.16, 28),
+      new THREE.MeshStandardMaterial({ color: '#d7b892', roughness: 0.65 })
+    );
+    this.pedestal.position.y = -0.08;
+    this.scene.add(this.pedestal);
+
+    // Preload dice face textures once for instant dice skin previewing
+    const loader = new THREE.TextureLoader();
+    this.diceFaceTextures = SHOP_DICE_FACE_INDICES.map((idx) => {
+      const tex = loader.load(DICE_TEXTURES[idx]);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    });
+
+    this.currentModel = null;
+    this.mode = 'character'; // 'character' | 'dice'
+    this.running = false;
+    this.clock = new THREE.Clock();
+
+    // Drag to spin 360° with mouse or finger!
+    this.userYaw = 0;
+    this.userPitch = 0;
+    this.isDragging = false;
+    this.lastPt = { x: 0, y: 0 };
+
+    const dom = this.renderer.domElement;
+    dom.addEventListener('pointerdown', (e) => {
+      this.isDragging = true;
+      this.lastPt = { x: e.clientX, y: e.clientY };
+      dom.style.cursor = 'grabbing';
+      dom.setPointerCapture?.(e.pointerId);
+    });
+    dom.addEventListener('pointermove', (e) => {
+      if (!this.isDragging) return;
+      const dx = e.clientX - this.lastPt.x;
+      const dy = e.clientY - this.lastPt.y;
+      this.lastPt = { x: e.clientX, y: e.clientY };
+      this.userYaw += dx * 0.014;
+      this.userPitch = THREE.MathUtils.clamp(this.userPitch + dy * 0.01, -0.8, 0.8);
+    });
+    const endDrag = () => {
+      this.isDragging = false;
+      dom.style.cursor = 'grab';
+    };
+    dom.addEventListener('pointerup', endDrag);
+    dom.addEventListener('pointercancel', endDrag);
+    dom.addEventListener('lostpointercapture', endDrag);
+  }
+
+  resize() {
+    const w = Math.max(110, this.host.clientWidth || 180);
+    const h = Math.max(110, this.host.clientHeight || 180);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+  }
+
+  clearCurrent() {
+    if (this.currentModel) {
+      this.scene.remove(this.currentModel);
+      this.currentModel = null;
+    }
+  }
+
+  showCharacterSkin(avatarConfig, charSkinId) {
+    this.clearCurrent();
+    this.mode = 'character';
+    this.scene.background = new THREE.Color('#eef7ea');
+    this.pedestal.visible = true;
+    this.camera.position.set(0, 1.55, 4.15);
+    this.camera.lookAt(0, 1.0, 0);
+    this.userYaw = 0;
+    this.userPitch = 0;
+
+    this.currentModel = createCartoonCharacter({ ...avatarConfig, charSkin: charSkinId });
+    this.scene.add(this.currentModel);
+  }
+
+  showDiceSkin(diceSkinDef) {
+    this.clearCurrent();
+    this.mode = 'dice';
+    this.scene.background = new THREE.Color('#1f2937');
+    this.pedestal.visible = false;
+    this.camera.position.set(0, 0.4, 3.6);
+    this.camera.lookAt(0, 0, 0);
+    this.userYaw = 0.5;
+    this.userPitch = 0.35;
+
+    const mats = this.diceFaceTextures.map((tex, idx) => {
+      const m = new THREE.MeshStandardMaterial({
+        map: tex,
+        metalness: diceSkinDef.metalness ?? 0.05,
+        roughness: diceSkinDef.roughness ?? 0.32,
+      });
+      if (diceSkinDef.rainbow) {
+        m.color.set(SHOP_RAINBOW_TINTS[idx % SHOP_RAINBOW_TINTS.length]);
+      } else {
+        m.color.set(diceSkinDef.tint || '#ffffff');
+        m.emissive.set(diceSkinDef.emissive || '#000000');
+        m.emissiveIntensity = diceSkinDef.emissiveIntensity || 0;
+      }
+      return m;
+    });
+
+    this.currentModel = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.45, 1.45), mats);
+    this.scene.add(this.currentModel);
+  }
+
+  start() {
+    this.resize();
+    if (this.running) return;
+    this.running = true;
+    const loop = () => {
+      if (!this.running) return;
+      requestAnimationFrame(loop);
+      const t = this.clock.getElapsedTime();
+      if (this.currentModel) {
+        if (this.mode === 'character') {
+          if (!this.isDragging) this.userYaw += 0.012;
+          this.currentModel.rotation.y = this.userYaw;
+          animateCartoonCharacter(this.currentModel, t, true, 0);
+        } else {
+          if (!this.isDragging) {
+            this.userYaw += 0.016;
+            this.userPitch = 0.35 + Math.sin(t * 1.1) * 0.25;
+          }
+          this.currentModel.rotation.y = this.userYaw;
+          this.currentModel.rotation.x = this.userPitch;
+          this.currentModel.position.y = Math.sin(t * 2.4) * 0.08;
+        }
       }
       this.renderer.render(this.scene, this.camera);
     };
