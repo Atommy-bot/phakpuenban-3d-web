@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { DICE_TEXTURES } from './config.js';
+import { createDiceMesh } from './diceModel.js?v=11';
 
 const faceTextureCache = new Map();
 
@@ -561,9 +561,6 @@ export class AvatarPreview3D {
   }
 }
 
-const SHOP_RAINBOW_TINTS = ['#fda4af', '#fdba74', '#fde047', '#86efac', '#93c5fd', '#d8b4fe'];
-const SHOP_DICE_FACE_INDICES = [1, 4, 0, 5, 2, 3];
-
 // Interactive 3D Model Previewer for the Skin Shop (previews BOTH Character Skins & 3D Dice Skins before buying!)
 export class ShopPreview3D {
   constructor(canvasHost) {
@@ -581,16 +578,18 @@ export class ShopPreview3D {
     this.renderer.setSize(w, h);
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.domElement.style.touchAction = 'none';
     this.renderer.domElement.style.cursor = 'grab';
     canvasHost.innerHTML = '';
     canvasHost.appendChild(this.renderer.domElement);
 
-    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8ab37d', 1.15));
-    const dir = new THREE.DirectionalLight('#fff8eb', 1.3);
+    this.scene.add(new THREE.HemisphereLight('#ffffff', '#8ab37d', 1.2));
+    const dir = new THREE.DirectionalLight('#fff8eb', 1.45);
     dir.position.set(3, 5, 4);
     this.scene.add(dir);
-    const rim = new THREE.DirectionalLight('#c4e4ff', 0.55);
+    const rim = new THREE.DirectionalLight('#c4e4ff', 0.65);
     rim.position.set(-3, 2, -3);
     this.scene.add(rim);
 
@@ -601,15 +600,6 @@ export class ShopPreview3D {
     );
     this.pedestal.position.y = -0.08;
     this.scene.add(this.pedestal);
-
-    // Preload dice face textures once for instant dice skin previewing
-    const loader = new THREE.TextureLoader();
-    this.diceFaceTextures = SHOP_DICE_FACE_INDICES.map((idx) => {
-      const tex = loader.load(DICE_TEXTURES[idx]);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      return tex;
-    });
 
     this.currentModel = null;
     this.mode = 'character'; // 'character' | 'dice'
@@ -678,30 +668,15 @@ export class ShopPreview3D {
   showDiceSkin(diceSkinDef) {
     this.clearCurrent();
     this.mode = 'dice';
-    this.scene.background = new THREE.Color('#1f2937');
+    const isDarkBackdrop = diceSkinDef.id === 'dice_lava' || diceSkinDef.id === 'dice_galaxy' || diceSkinDef.id === 'dice_crystal';
+    this.scene.background = new THREE.Color(isDarkBackdrop ? '#111827' : '#e6f0e4');
     this.pedestal.visible = false;
-    this.camera.position.set(0, 0.4, 3.6);
+    this.camera.position.set(0, 0.35, 3.45);
     this.camera.lookAt(0, 0, 0);
-    this.userYaw = 0.5;
-    this.userPitch = 0.35;
+    this.userYaw = 0.55;
+    this.userPitch = 0.38;
 
-    const mats = this.diceFaceTextures.map((tex, idx) => {
-      const m = new THREE.MeshStandardMaterial({
-        map: tex,
-        metalness: diceSkinDef.metalness ?? 0.05,
-        roughness: diceSkinDef.roughness ?? 0.32,
-      });
-      if (diceSkinDef.rainbow) {
-        m.color.set(SHOP_RAINBOW_TINTS[idx % SHOP_RAINBOW_TINTS.length]);
-      } else {
-        m.color.set(diceSkinDef.tint || '#ffffff');
-        m.emissive.set(diceSkinDef.emissive || '#000000');
-        m.emissiveIntensity = diceSkinDef.emissiveIntensity || 0;
-      }
-      return m;
-    });
-
-    this.currentModel = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.45, 1.45), mats);
+    this.currentModel = createDiceMesh(diceSkinDef, 1.48);
     this.scene.add(this.currentModel);
   }
 

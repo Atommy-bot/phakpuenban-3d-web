@@ -1,16 +1,7 @@
 import * as THREE from 'three';
-import { DICE_TEXTURES } from './config.js';
 import { profileManager } from './profile.js';
 import { soundFX } from './audio.js';
-
-const FACE_DEFS = [
-  { normal: new THREE.Vector3(1, 0, 0), value: 2, texIdx: 1 },
-  { normal: new THREE.Vector3(-1, 0, 0), value: 5, texIdx: 4 },
-  { normal: new THREE.Vector3(0, 1, 0), value: 1, texIdx: 0 },
-  { normal: new THREE.Vector3(0, -1, 0), value: 6, texIdx: 5 },
-  { normal: new THREE.Vector3(0, 0, 1), value: 3, texIdx: 2 },
-  { normal: new THREE.Vector3(0, 0, -1), value: 4, texIdx: 3 },
-];
+import { createRoundedDiceGeometry, getDiceMaterialsForSkin } from './diceModel.js?v=11';
 
 const TARGET_EULER_BY_VALUE = {
   1: new THREE.Euler(0, 0, 0),
@@ -21,8 +12,6 @@ const TARGET_EULER_BY_VALUE = {
   4: new THREE.Euler(Math.PI / 2, 0, 0),
 };
 
-const RAINBOW_TINTS = ['#fda4af', '#fdba74', '#fde047', '#86efac', '#93c5fd', '#d8b4fe'];
-
 export class Dice3D {
   constructor(gameScene) {
     this.gameScene = gameScene;
@@ -31,31 +20,13 @@ export class Dice3D {
     this.isRolling = false;
     this.isLocked = false;
 
-    const loader = new THREE.TextureLoader();
-    this.faceTextures = FACE_DEFS.map((f) => {
-      const tex = loader.load(DICE_TEXTURES[f.texIdx]);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      return tex;
-    });
-
-    this.materials = this.faceTextures.map(
-      (tex) =>
-        new THREE.MeshStandardMaterial({
-          map: tex,
-          roughness: 0.32,
-          metalness: 0.05,
-        })
-    );
-
-    const geo = new THREE.BoxGeometry(this.size, this.size, this.size);
+    const geo = createRoundedDiceGeometry(this.size, 0.17, 6);
+    this.materials = getDiceMaterialsForSkin(profileManager.getDiceSkinDef());
     this.mesh = new THREE.Mesh(geo, this.materials);
     this.mesh.castShadow = true;
     this.mesh.receiveShadow = true;
     this.mesh.visible = false;
     this.scene.add(this.mesh);
-
-    this.applySkin(profileManager.getDiceSkinDef());
 
     this.velocity = new THREE.Vector3();
     this.angVel = new THREE.Vector3();
@@ -73,20 +44,8 @@ export class Dice3D {
 
   applySkin(skinDef) {
     if (!skinDef) return;
-    this.materials.forEach((mat, idx) => {
-      if (skinDef.rainbow) {
-        mat.color.set(RAINBOW_TINTS[idx % RAINBOW_TINTS.length]);
-        mat.emissive.set('#000000');
-        mat.emissiveIntensity = 0;
-      } else {
-        mat.color.set(skinDef.tint || '#ffffff');
-        mat.emissive.set(skinDef.emissive || '#000000');
-        mat.emissiveIntensity = skinDef.emissiveIntensity || 0;
-      }
-      mat.metalness = skinDef.metalness ?? 0.05;
-      mat.roughness = skinDef.roughness ?? 0.32;
-      mat.needsUpdate = true;
-    });
+    this.materials = getDiceMaterialsForSkin(skinDef);
+    this.mesh.material = this.materials;
   }
 
   roll(originPos, forcedValue = null) {

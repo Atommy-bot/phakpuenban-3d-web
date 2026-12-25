@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GameScene } from './scene.js';
 import { BoardSystem } from './board.js';
-import { Dice3D } from './dice.js';
+import { Dice3D } from './dice.js?v=11';
 import { GameController } from './game.js';
 import { OnlineManager } from './online.js';
 import { FloorEffectType, PLAYER_COLORS } from './config.js';
@@ -16,7 +16,7 @@ import {
   DICE_SKINS,
   ALL_SKINS,
 } from './profile.js';
-import { AvatarPreview3D, ShopPreview3D } from './character.js?v=10';
+import { AvatarPreview3D, ShopPreview3D } from './character.js?v=11';
 import { soundFX } from './audio.js';
 import { youtubePlayer } from './youtube.js';
 
