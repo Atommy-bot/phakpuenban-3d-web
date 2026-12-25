@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GameScene } from './scene.js';
 import { BoardSystem } from './board.js';
 import { Dice3D } from './dice.js?v=11';
-import { GameController } from './game.js?v=13';
+import { GameController } from './game.js?v=14';
 import { OnlineManager } from './online.js';
 import { FloorEffectType, PLAYER_COLORS } from './config.js';
 import {

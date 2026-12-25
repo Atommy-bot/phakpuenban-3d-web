@@ -413,6 +413,31 @@ export class GameController {
     return { ...def, uid: `act_${def.id}_${Math.random().toString(36).slice(2, 8)}` };
   }
 
+  randomActCard() {
+    const id = ACT_IDS[Math.floor(Math.random() * ACT_IDS.length)];
+    return this.makeActCard(id);
+  }
+
+  // Randomly draw between Herbal cards and Northern Food/Prank cards (when playing vs AI or friends!)
+  drawRandomMixedCard(p) {
+    if (!this.isMulti) {
+      return { kind: 'herb', card: this.randomDeckCard() };
+    }
+    const herbFull = p.hand.length >= this.maxHandSize;
+    const actFull = p.acts.length >= MAX_ACTS;
+
+    // Higher chance to get a prank/food card when player is low/out of them!
+    let actChance = 0.45;
+    if (p.acts.length === 0) actChance = 0.55;
+    else if (actFull && !herbFull) actChance = 0.25;
+    else if (herbFull && !actFull) actChance = 0.65;
+
+    if (Math.random() < actChance) {
+      return { kind: 'act', card: this.randomActCard() };
+    }
+    return { kind: 'herb', card: this.randomDeckCard() };
+  }
+
   awardPoints(p, amount, reason = '') {
     if (amount <= 0) return;
     p.score += amount;
@@ -920,12 +945,14 @@ export class GameController {
           this.getValidActTargets(act.id, p.index).length > 0;
 
         const usable = usableOnTurn || usableOffTurn;
+        const isJustDrawn = this.lastDrawnCardUids?.has(act.uid);
 
         const el = document.createElement('div');
-        el.className = `act-card ${act.kind}${usable ? '' : ' disabled-act'}${usableOffTurn ? ' spotlight-cure' : ''}`;
+        el.className = `act-card ${act.kind}${usable ? '' : ' disabled-act'}${usableOffTurn ? ' spotlight-cure' : ''}${isJustDrawn ? ' just-drawn' : ''}`;
         el.title = `${act.name}: ${act.text} (${act.fact})`;
         el.innerHTML = `
           <span class="act-kind-pill ${act.kind}">${act.kind === 'prank' ? '😈 แกล้ง' : '💚 ช่วย'}</span>
+          ${isJustDrawn ? '<span class="herb-card-badge new-card-badge">✨ ใหม่!</span>' : ''}
           <img class="act-card-img" src="${ACT_IMAGES[act.id]}" alt="${act.name}" />
           <div class="act-card-body">
             <div class="act-card-title">${act.name}</div>
@@ -1048,48 +1075,77 @@ export class GameController {
       return;
     }
 
-    // If hand is NOT full: draw 1 herbal card and end turn (cannot roll this turn!)
-    if (p.hand.length < this.maxHandSize) {
-      this.isBusy = true;
-      this.updateRollButtonState();
-      const newCard = syncedPayload?.newCard || this.randomDeckCard();
-      if (!fromRemoteOrAI && this.online?.active) {
-        this.online.sendAction({ type: 'drawTurn', payload: { mode: 'draw', newCard } });
-      }
-      p.hand.push(newCard);
-      soundFX.playCardDraw();
-      this.renderHand();
-      if (!p.isAI) this.showHandBriefly();
-      this.showCenterAlert(
-        `🃏 ${p.name} เลือกจั่วการ์ดผัก (+1 ใบ)`,
-        `ได้รับการ์ด "${newCard.name}" (ใช้เทิร์นนี้จั่วแทนการทอยลูกเต๋า)`,
-        true,
-        2200
-      );
-      await sleep(750);
-      await this.finishPlayerTurn(sid);
-      return;
-    }
-
-    // If hand IS FULL (5/5): let player choose which card to discard (can discard a herb card OR a Northern food prank card!) to draw 1 new card — cannot roll this turn!
+    // Handle synced remote/AI draw turn payload
     if (fromRemoteOrAI && syncedPayload) {
       this.isBusy = true;
       this.updateRollButtonState();
-      if (syncedPayload.discardKind === 'act') {
-        p.acts.splice(syncedPayload.discardIdx, 1);
-      } else {
-        p.hand.splice(syncedPayload.discardIdx, 1);
+      const cardKind = syncedPayload.cardKind || 'herb';
+      if (syncedPayload.mode === 'discardDraw') {
+        if (syncedPayload.discardKind === 'act') p.acts.splice(syncedPayload.discardIdx, 1);
+        else p.hand.splice(syncedPayload.discardIdx, 1);
       }
-      p.hand.push(syncedPayload.newCard);
+      if (cardKind === 'act') p.acts.push(syncedPayload.newCard);
+      else p.hand.push(syncedPayload.newCard);
       soundFX.playCardDraw();
       this.renderHand();
-      this.showCenterAlert(`🃏 ${p.name} ทิ้งการ์ดเพื่อจั่วใหม่`, `ใช้เทิร์นนี้แทนการทอยลูกเต๋า`, true, 2000);
+      const kindLabel = cardKind === 'act' ? 'การ์ดอาหาร/แกล้ง' : 'การ์ดผัก';
+      this.showCenterAlert(`🃏 ${p.name} จั่ว${kindLabel} (+1 ใบ)`, `ใช้เทิร์นนี้แทนการทอยลูกเต๋า`, true, 2000);
       await sleep(700);
       await this.finishPlayerTurn(sid);
       return;
     }
 
-    // Interactive Discard-to-Draw modal
+    const herbFull = p.hand.length >= this.maxHandSize;
+    const actFull = !this.isMulti || p.acts.length >= MAX_ACTS;
+
+    // If at least one deck has space, draw randomly between Herbal & Prank/Food cards!
+    if (!herbFull || !actFull) {
+      this.isBusy = true;
+      this.updateRollButtonState();
+
+      let draw = this.drawRandomMixedCard(p);
+      // If the rolled category is full while the other category still has room, draw into the open slot
+      if (draw.kind === 'herb' && herbFull && !actFull) {
+        draw = { kind: 'act', card: this.randomActCard() };
+      } else if (draw.kind === 'act' && actFull && !herbFull) {
+        draw = { kind: 'herb', card: this.randomDeckCard() };
+      }
+
+      if (!fromRemoteOrAI && this.online?.active) {
+        this.online.sendAction({ type: 'drawTurn', payload: { mode: 'draw', cardKind: draw.kind, newCard: draw.card } });
+      }
+
+      if (draw.kind === 'act') p.acts.push(draw.card);
+      else p.hand.push(draw.card);
+
+      this.lastDrawnCardUids.add(draw.card.uid);
+      soundFX.playCardDraw();
+      if (!p.isAI) {
+        this.setMobileHandTab(draw.kind === 'act' ? 'acts' : 'herbs');
+        this.renderHand();
+        this.showHandBriefly();
+        const tray = document.querySelector('.hand-tray');
+        if (tray) tray.scrollLeft = tray.scrollWidth;
+      } else {
+        this.renderHand();
+      }
+
+      const kindLabel = draw.kind === 'act'
+        ? (draw.card.kind === 'prank' ? 'การ์ดแกล้ง' : 'การ์ดช่วยอาหารเหนือ')
+        : 'การ์ดผัก';
+      this.showCenterAlert(
+        `🃏 ${p.name} เลือกจั่วการ์ด (+1 ใบ)`,
+        `สุ่มได้${kindLabel} "${draw.card.name}" (ใช้เทิร์นนี้แทนการทอยลูกเต๋า)`,
+        true,
+        2200
+      );
+      setTimeout(() => { this.lastDrawnCardUids.clear(); this.renderHand(); }, 2400);
+      await sleep(850);
+      await this.finishPlayerTurn(sid);
+      return;
+    }
+
+    // Both Herbal hand (5/5) AND Food/Prank hand (3/3) are FULL -> choose 1 card to discard & draw a new card into that slot!
     this.isBusy = true;
     this.updateRollButtonState();
     const chosen = await this.promptDiscardForTurnDraw(p, sid);
@@ -1101,11 +1157,12 @@ export class GameController {
       return;
     }
 
-    const newCard = this.randomDeckCard();
+    const cardKind = chosen.kind === 'act' ? 'act' : 'herb';
+    const newCard = cardKind === 'act' ? this.randomActCard() : this.randomDeckCard();
     if (this.online?.active) {
       this.online.sendAction({
         type: 'drawTurn',
-        payload: { mode: 'discardDraw', discardKind: chosen.kind, discardIdx: chosen.idx, newCard },
+        payload: { mode: 'discardDraw', discardKind: chosen.kind, discardIdx: chosen.idx, cardKind, newCard },
       });
     }
 
@@ -1113,12 +1170,15 @@ export class GameController {
     if (chosen.kind === 'act') {
       const [rem] = p.acts.splice(chosen.idx, 1);
       discardedName = rem?.name || 'การ์ดอาหาร';
+      p.acts.push(newCard);
     } else {
       const [rem] = p.hand.splice(chosen.idx, 1);
       discardedName = rem?.name || 'การ์ดผัก';
+      p.hand.push(newCard);
     }
-    p.hand.push(newCard);
+    this.lastDrawnCardUids.add(newCard.uid);
     soundFX.playCardDraw();
+    this.setMobileHandTab(cardKind === 'act' ? 'acts' : 'herbs');
     this.renderHand();
     this.showHandBriefly();
     this.showCenterAlert(
@@ -1127,7 +1187,8 @@ export class GameController {
       true,
       2300
     );
-    await sleep(800);
+    setTimeout(() => { this.lastDrawnCardUids.clear(); this.renderHand(); }, 2400);
+    await sleep(850);
     await this.finishPlayerTurn(sid);
   }
 
@@ -1135,7 +1196,7 @@ export class GameController {
     return new Promise((resolve) => {
       if (sid !== this.sessionId) return resolve(null);
       this.dom.choiceTitle.textContent = '🃏 มือเต็มแล้ว — เลือกทิ้งการ์ด 1 ใบเพื่อจั่วใหม่';
-      this.dom.choiceDesc.textContent = 'เลือกทิ้งการ์ดผัก (หรือการ์ดอาหารเหนือ) 1 ใบเพื่อจั่วการ์ดผักใหม่ 1 ใบ — เมื่อจั่วแล้วจะทอยเต๋าในรอบนี้ไม่ได้';
+      this.dom.choiceDesc.textContent = 'เลือกทิ้งการ์ดผักเพื่อจั่วผักใหม่ หรือทิ้งการ์ดอาหาร/แกล้งเพื่อจั่วอาหาร/แกล้งใหม่ 1 ใบ (เมื่อจั่วแล้วจะทอยเต๋าในรอบนี้ไม่ได้)';
       this.dom.choiceCards.innerHTML = '';
       this.dom.choiceActions.innerHTML = `<button class="secondary-btn" id="btn-cancel-discard">ยกเลิก (กลับไปทอยลูกเต๋า)</button>`;
 
@@ -2121,54 +2182,143 @@ export class GameController {
     }
 
     const isLocal = !p.isAI && (!this.online?.active || pIdx === this.online.mySeat);
-    const drawnNames = [];
+    const drawnLabels = [];
 
     for (let i = 0; i < count; i++) {
       if (sid !== this.sessionId) return;
-      const newCard = this.randomDeckCard();
-      if (p.hand.length < this.maxHandSize) {
-        p.hand.push(newCard);
-        drawnNames.push(newCard.name);
-        this.lastDrawnCardUids.add(newCard.uid);
-        soundFX.playCardDraw();
+      const draw = this.drawRandomMixedCard(p);
 
-        if (isLocal) {
-          this.setMobileHandTab('herbs');
-          this.renderHand();
-          this.showHandBriefly();
-          const tray = document.querySelector('.hand-tray');
-          if (tray) tray.scrollLeft = tray.scrollWidth;
-        } else {
-          this.renderHand();
+      if (draw.kind === 'act') {
+        const newAct = draw.card;
+        if (p.acts.length < MAX_ACTS) {
+          p.acts.push(newAct);
+          const tag = newAct.kind === 'prank' ? '😈 ' : '🍲 ';
+          drawnLabels.push(`${tag}${newAct.name}`);
+          this.lastDrawnCardUids.add(newAct.uid);
+          soundFX.playCardDraw();
+
+          if (isLocal) {
+            this.setMobileHandTab('acts');
+            this.renderHand();
+            this.showHandBriefly();
+            const tray = document.querySelector('.hand-tray');
+            if (tray) tray.scrollLeft = tray.scrollWidth;
+          } else {
+            this.renderHand();
+          }
+
+          this.showCenterAlert(
+            `🃏 ${title}`,
+            `${p.name} สุ่มจั่วได้ "${drawnLabels.join('", "')}" เข้ามือทันที! (อาหาร/แกล้ง ${p.acts.length}/${MAX_ACTS} ใบ)`,
+            true,
+            2300
+          );
+          await sleep(isLocal ? 950 : 650);
+        } else if (p.isAI) {
+          p.keepHandCount++;
+          this.awardPoints(p, SCORE_VALUES.KEEP_HAND_NO_CHANGE);
+          this.showCenterAlert(`💎 ${p.name} การ์ดอาหารเต็ม ไม่เปลี่ยน (+100 แต้ม!)`, desc, true, 1800);
+          await sleep(650);
+        } else if (isLocal) {
+          this.showCenterAlert(`🃏 ${title}`, `${p.name} สุ่มได้ "${newAct.name}" (การ์ดอาหารเต็ม เลือกสลับหรือรับ +100 แต้ม!)`, true, 2200);
+          await this.promptSwapFullActs(pIdx, newAct, sid);
         }
+      } else {
+        const newCard = draw.card;
+        if (p.hand.length < this.maxHandSize) {
+          p.hand.push(newCard);
+          drawnLabels.push(`🌿 ${newCard.name}`);
+          this.lastDrawnCardUids.add(newCard.uid);
+          soundFX.playCardDraw();
 
-        // Immediately announce exact drawn card(s) so player sees it happen right away!
-        this.showCenterAlert(
-          `🃏 ${title}`,
-          `${p.name} จั่วได้ "${drawnNames.join('", "')}" เข้ามือทันที! (${p.hand.length}/${this.maxHandSize} ใบ)`,
-          true,
-          2300
-        );
-        await sleep(isLocal ? 950 : 650);
-      } else if (p.isAI) {
-        // AI keeps current hand when full -> +100 bonus!
-        p.keepHandCount++;
-        this.awardPoints(p, SCORE_VALUES.KEEP_HAND_NO_CHANGE);
-        this.showCenterAlert(`💎 ${p.name} มือเต็มไม่เปลี่ยนการ์ด (+100 แต้ม!)`, desc, true, 1800);
-        await sleep(650);
-      } else if (isLocal) {
-        this.showCenterAlert(`🃏 ${title}`, `${p.name} จั่วได้ "${newCard.name}" (มือเต็ม เลือกสลับหรือรับ +100 แต้ม!)`, true, 2200);
-        await this.promptSwapFullHand(pIdx, newCard, sid);
+          if (isLocal) {
+            this.setMobileHandTab('herbs');
+            this.renderHand();
+            this.showHandBriefly();
+            const tray = document.querySelector('.hand-tray');
+            if (tray) tray.scrollLeft = tray.scrollWidth;
+          } else {
+            this.renderHand();
+          }
+
+          this.showCenterAlert(
+            `🃏 ${title}`,
+            `${p.name} สุ่มจั่วได้ "${drawnLabels.join('", "')}" เข้ามือทันที! (ผัก ${p.hand.length}/${this.maxHandSize} ใบ)`,
+            true,
+            2300
+          );
+          await sleep(isLocal ? 950 : 650);
+        } else if (p.isAI) {
+          p.keepHandCount++;
+          this.awardPoints(p, SCORE_VALUES.KEEP_HAND_NO_CHANGE);
+          this.showCenterAlert(`💎 ${p.name} มือเต็มไม่เปลี่ยนการ์ด (+100 แต้ม!)`, desc, true, 1800);
+          await sleep(650);
+        } else if (isLocal) {
+          this.showCenterAlert(`🃏 ${title}`, `${p.name} สุ่มได้ "${newCard.name}" (การ์ดผักเต็ม เลือกสลับหรือรับ +100 แต้ม!)`, true, 2200);
+          await this.promptSwapFullHand(pIdx, newCard, sid);
+        }
       }
     }
 
     // Clear "new" highlight after a moment
-    if (drawnNames.length > 0) {
+    if (drawnLabels.length > 0) {
       setTimeout(() => {
         this.lastDrawnCardUids.clear();
         this.renderHand();
       }, 2400);
     }
+  }
+
+  promptSwapFullActs(pIdx, incomingAct, sid) {
+    const p = this.players[pIdx];
+    return new Promise((resolve) => {
+      if (sid !== this.sessionId) return resolve();
+      this.dom.choiceTitle.textContent = `🍲 การ์ดอาหาร/แกล้งเต็มแล้ว (${MAX_ACTS}/${MAX_ACTS})`;
+      this.dom.choiceDesc.innerHTML = `
+        <div class="incoming-card-preview">
+          <img src="${ACT_IMAGES[incomingAct.id]}" alt="${incomingAct.name}" />
+          <div>
+            <strong>สุ่มจั่วได้: ${incomingAct.kind === 'prank' ? '😈 ' : '💚 '}${incomingAct.name}</strong>
+            <span>${incomingAct.text}</span>
+            <small>เลือกทิ้งการ์ดอาหารในมือ 1 ใบเพื่อรับใบนี้ หรือเก็บชุดเดิมรับ +100 แต้ม!</small>
+          </div>
+        </div>
+      `;
+      this.dom.choiceCards.innerHTML = '';
+      this.dom.choiceActions.innerHTML = `<button class="secondary-btn" id="btn-keep-acts">💎 เก็บชุดเดิมไม่เปลี่ยน (+100 แต้ม!)</button>`;
+
+      p.acts.forEach((oldAct, idx) => {
+        const el = document.createElement('div');
+        el.className = 'modal-card-option';
+        el.innerHTML = `
+          <img src="${ACT_IMAGES[oldAct.id]}" alt="${oldAct.name}" style="height:130px" />
+          <div class="modal-card-caption">ทิ้ง ${oldAct.name}</div>
+        `;
+        el.onclick = () => {
+          soundFX.playCardSelect();
+          p.acts.splice(idx, 1, incomingAct);
+          this.lastDrawnCardUids.add(incomingAct.uid);
+          this.dom.choiceModal.classList.add('hidden');
+          this.setMobileHandTab('acts');
+          this.renderHand();
+          this.showHandBriefly();
+          this.showCenterAlert('สลับการ์ดอาหารสำเร็จ!', `รับการ์ด "${incomingAct.name}" เข้ามือแล้ว`, true, 1900);
+          setTimeout(() => { this.lastDrawnCardUids.clear(); this.renderHand(); }, 2400);
+          resolve();
+        };
+        this.dom.choiceCards.appendChild(el);
+      });
+
+      document.getElementById('btn-keep-acts').onclick = () => {
+        this.dom.choiceModal.classList.add('hidden');
+        p.keepHandCount++;
+        this.awardPoints(p, SCORE_VALUES.KEEP_HAND_NO_CHANGE);
+        soundFX.playGood();
+        this.showCenterAlert(`💎 เก็บการ์ดชุดเดิม! (+${SCORE_VALUES.KEEP_HAND_NO_CHANGE} แต้ม)`, 'ได้โบนัสไม่เปลี่ยนการ์ดบนมือ!', true, 2000);
+        resolve();
+      };
+      this.dom.choiceModal.classList.remove('hidden');
+    });
   }
 
   // ==================== LOOK 3 PICK 1 & SWAP (+100 IF NO CHANGE!) ====================

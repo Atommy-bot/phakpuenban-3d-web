@@ -2613,7 +2613,8 @@ body.hand-open .dice-result-badge {
   50% { transform: translateY(-28px) scale(1.18); }
 }
 
-.herb-card.just-drawn {
+.herb-card.just-drawn,
+.act-card.just-drawn {
   border-color: #fde047;
   box-shadow: 0 0 0 3px #f59e0b, 0 0 22px 4px rgba(250, 204, 21, 0.78);
   animation: justDrawnPop 0.55s cubic-bezier(0.22, 1, 0.36, 1);
