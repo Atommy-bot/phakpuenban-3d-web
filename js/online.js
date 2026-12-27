@@ -33,6 +33,7 @@ export class OnlineManager {
     this.started = false;
     this.joined = false;
     this.brokerIndex = 0;
+    this.lastTurnSnapshot = null;
 
     this.joinRetryTimer = null;
     this.joinAttempts = 0;
@@ -41,13 +42,16 @@ export class OnlineManager {
     this.seenMsgIds = new Set();
     this.sessionSeq = 0;
 
-    // Auto-recover when user switches back from LINE/Messenger after sharing the 5-digit code
+    // Auto-recover when user switches back from LINE/Messenger or wakes phone screen
     this._onVisibility = () => {
       if (document.visibilityState === 'visible' && this.active && this.client) {
         if (!this.client.connected) {
           try { this.client.reconnect(); } catch {}
         } else if (this.role === 'host' && !this.started) {
           this.emitLobby();
+        } else if (this.role === 'guest' && this.started) {
+          // Request latest authoritative turn snapshot in case messages were missed while phone slept!
+          this.publish({ t: 'resync_req' });
         }
       }
     };
@@ -94,6 +98,7 @@ export class OnlineManager {
     this.seats = [];
     this.started = false;
     this.joined = false;
+    this.lastTurnSnapshot = null;
     this.joinAttempts = 0;
     this.seenMsgIds.clear();
   }
@@ -173,6 +178,8 @@ export class OnlineManager {
           onReady();
         } else if (this.role === 'host' && !this.started) {
           this.emitLobby();
+        } else if (this.role === 'guest' && this.started) {
+          this.publish({ t: 'resync_req' });
         }
       });
     });
@@ -271,7 +278,15 @@ export class OnlineManager {
       return;
     }
 
+    if (msg.t === 'resync_req' && senderIdx > 0 && this.lastTurnSnapshot) {
+      this.publish({ t: 'action', type: 'turnSync', to: msg.from, snapshot: this.lastTurnSnapshot });
+      return;
+    }
+
     if (msg.t === 'action' && senderIdx > 0) {
+      if ((msg.type === 'turnSync' || msg.type === 'statePatch') && msg.snapshot) {
+        this.lastTurnSnapshot = msg.snapshot;
+      }
       const packet = { ...msg, seat: senderIdx };
       delete packet.from;
       delete packet.msgId;
@@ -408,6 +423,9 @@ export class OnlineManager {
 
   sendAction(actionObj) {
     if (!this.active) return;
+    if (this.role === 'host' && (actionObj.type === 'turnSync' || actionObj.type === 'statePatch') && actionObj.snapshot) {
+      this.lastTurnSnapshot = actionObj.snapshot;
+    }
     this.publish({ t: 'action', seat: this.mySeat, ...actionObj });
   }
 }

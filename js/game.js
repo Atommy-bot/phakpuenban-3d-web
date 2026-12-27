@@ -92,6 +92,7 @@ export class GameController {
     this.isGameOver = false;
     this.isBusy = false;
     this.sessionId = 0;
+    this.onlineTurnSeq = 0;
 
     this.cacheDOM();
   }
@@ -205,6 +206,7 @@ export class GameController {
     this.tileCount = tileCount;
     this.isGameOver = false;
     this.isBusy = false;
+    this.onlineTurnSeq = 0;
     this.currentTurn = 0;
     this.finishedCount = 0;
     this.spotlightCureType = null;
@@ -1094,23 +1096,14 @@ export class GameController {
       return;
     }
 
-    // Handle synced remote/AI draw turn payload
-    if (fromRemoteOrAI && syncedPayload) {
-      this.isBusy = true;
-      this.updateRollButtonState();
-      const cardKind = syncedPayload.cardKind || 'herb';
-      if (syncedPayload.mode === 'discardDraw') {
-        if (syncedPayload.discardKind === 'act') p.acts.splice(syncedPayload.discardIdx, 1);
-        else p.hand.splice(syncedPayload.discardIdx, 1);
+    // In Online mode, ONLY the active player's machine runs authoritative Draw/Discard logic and broadcasts turnSync!
+    if (fromRemoteOrAI && syncedPayload && this.online?.active) {
+      if (syncedPayload.mode === 'draw' || syncedPayload.mode === 'discardDraw') {
+        const cardKind = syncedPayload.cardKind || 'herb';
+        const kindLabel = cardKind === 'act' ? 'การ์ดอาหาร/แกล้ง' : 'การ์ดผัก';
+        soundFX.playCardDraw();
+        this.showCenterAlert(`🃏 ${p.name} เลือกจั่ว${kindLabel} (+1 ใบ)`, 'ใช้เทิร์นนี้แทนการทอยลูกเต๋า', true, 1800);
       }
-      if (cardKind === 'act') p.acts.push(syncedPayload.newCard);
-      else p.hand.push(syncedPayload.newCard);
-      soundFX.playCardDraw();
-      this.renderHand();
-      const kindLabel = cardKind === 'act' ? 'การ์ดอาหาร/แกล้ง' : 'การ์ดผัก';
-      this.showCenterAlert(`🃏 ${p.name} จั่ว${kindLabel} (+1 ใบ)`, `ใช้เทิร์นนี้แทนการทอยลูกเต๋า`, true, 2000);
-      await sleep(700);
-      await this.finishPlayerTurn(sid);
       return;
     }
 
@@ -1457,6 +1450,11 @@ export class GameController {
     this.renderHand();
     this.updateRollButtonState();
 
+    // Broadcast mid-turn state patch after local actor finishes executing a prank/food card so all clients stay 100% synced
+    if (!fromRemote && this.online?.active) {
+      this.online.sendAction({ type: 'statePatch', snapshot: this.exportSyncSnapshot() });
+    }
+
     // Now that the off-turn prank animation is finished, close interrupt window if all off-turn seats are done!
     if (isOffTurnInterrupt && this.online?.active && this.interruptActive) {
       this.recordInterruptSkip(actorIdx);
@@ -1478,31 +1476,40 @@ export class GameController {
     return idx;
   }
 
-  async rollDiceTurn(forcedRoll = null, fromRemote = false) {
-    if (!this.board.isBuildComplete || this.isGameOver || this.isBusy || this.dice.isRolling || this.dice.isLocked) {
-      return;
+  async rollDiceTurn(forcedRoll = null, fromRemote = false, remoteSeat = null) {
+    if (!this.board.isBuildComplete || this.isGameOver) return;
+    if (!fromRemote) {
+      if (this.isBusy || this.dice.isRolling || this.dice.isLocked) return;
+      if (this.interruptActive || !this.canLocalControl()) return;
+    } else {
+      // Remote roll from the authoritative active player: never drop it due to lingering animation state!
+      this.dice.hideImmediately();
+      this.gameScene.hideLandingRing();
+      if (typeof remoteSeat === 'number' && remoteSeat >= 0 && remoteSeat < this.players.length) {
+        this.currentTurn = remoteSeat;
+        this.gameScene.setActivePlayer(remoteSeat);
+      }
     }
-    if (!fromRemote && (this.interruptActive || !this.canLocalControl())) return;
 
     const sid = this.sessionId;
     this.isBusy = true;
     this.updateRollButtonState();
 
     const rollValue = forcedRoll ?? (Math.floor(Math.random() * 6) + 1);
+    const pIdx = this.currentTurn;
     if (!fromRemote && this.online?.active) {
-      this.online.sendAction({ type: 'roll', rolled: rollValue });
+      this.online.sendAction({ type: 'roll', seat: pIdx, rolled: rollValue });
     }
 
     this.markTutorialStep('rolled');
 
-    const pIdx = this.currentTurn;
     const pawn = this.gameScene.playerPawns[pIdx];
     const origin = pawn ? pawn.position.clone() : new THREE.Vector3(0, 0.5, 0);
 
     const rolled = await this.dice.roll(origin, rollValue);
     if (sid !== this.sessionId) return;
     if (rolled == null) {
-      this.unlockTurn();
+      if (!fromRemote) this.unlockTurn();
       return;
     }
 
@@ -1510,7 +1517,7 @@ export class GameController {
     this.activePlayer.rolls++;
     this.showDiceBadge(rolled);
 
-    await this.handleRolledValue(pIdx, rolled, sid);
+    await this.handleRolledValue(pIdx, rolled, sid, fromRemote);
   }
 
   showDiceBadge(val) {
@@ -1522,8 +1529,9 @@ export class GameController {
     }, 2600);
   }
 
-  async handleRolledValue(pIdx, diceValue, sid) {
+  async handleRolledValue(pIdx, diceValue, sid, fromRemote = false) {
     const p = this.players[pIdx];
+    const isRemoteObserver = fromRemote && this.online?.active && pIdx !== this.online.mySeat;
 
     if (p.skipNextTurn) {
       p.skipNextTurn = false;
@@ -1531,7 +1539,7 @@ export class GameController {
       this.showCenterAlert(`${p.name} ติดสถานะข้ามเทิร์น!`, `ตานี้ถูกงดเดิน (แต้มลูกเต๋า ${diceValue} เป็นโมฆะ)`, false, 2200);
       this.renderPlayersPanel();
       this.renderAilments();
-      await this.finishPlayerTurn(sid);
+      if (!isRemoteObserver) await this.finishPlayerTurn(sid);
       return;
     }
 
@@ -1540,7 +1548,7 @@ export class GameController {
       if (diceValue % 2 === 0) {
         soundFX.playBad();
         this.showCenterAlert('เดินไม่ได้! (โลหิตจางยังไม่หาย)', `${p.name} ทอยได้ ${diceValue} (เลขคู่) ต้องได้ 'เลขคี่' หรือใช้ผักกูดแก้!`, false, 2300);
-        await this.finishPlayerTurn(sid);
+        if (!isRemoteObserver) await this.finishPlayerTurn(sid);
         return;
       }
     }
@@ -1550,7 +1558,7 @@ export class GameController {
       if (diceValue % 2 !== 0) {
         soundFX.playBad();
         this.showCenterAlert('เดินไม่ได้! (หน้ามืดยังไม่หาย)', `${p.name} ทอยได้ ${diceValue} (เลขคี่) ต้องได้ 'เลขคู่' หรือใช้ผักกูดแก้!`, false, 2300);
-        await this.finishPlayerTurn(sid);
+        if (!isRemoteObserver) await this.finishPlayerTurn(sid);
         return;
       }
     }
@@ -1574,7 +1582,8 @@ export class GameController {
       this.showCenterAlert(`🤢 ${p.foodPoisonName} (-${pen} แต้ม!)`, `เหลือเดินได้ ${stepsToMove} ช่อง (ติดค้างจนกว่าจะใช้ "ผักเฮือด" แก้!)`, false, 1800);
     }
 
-    await this.movePlayerSteps(pIdx, stepsToMove, true, sid, 0, true);
+    // Remote observers animate the pawn hop visually, then wait for authoritative turnSync from active player!
+    await this.movePlayerSteps(pIdx, stepsToMove, !isRemoteObserver, sid, 0, !isRemoteObserver);
   }
 
   async movePlayerSteps(pIdx, deltaSteps, checkTileEffects, sid, chainDepth = 0, endTurnAfter = true) {
@@ -1644,7 +1653,9 @@ export class GameController {
 
     const landedTile = this.board.path[p.tileIndex];
     if (landedTile && landedTile.def.isGoal) {
-      await this.handlePlayerReachedGoal(p, sid);
+      if (checkTileEffects) {
+        await this.handlePlayerReachedGoal(p, sid);
+      }
       return;
     }
 
@@ -1705,6 +1716,11 @@ export class GameController {
     // Check if EVERY player has finished!
     const allFinished = this.players.every((pl) => pl.finished);
     if (allFinished) {
+      if (this.online?.active && this.currentTurn === this.online.mySeat) {
+        this.isGameOver = true;
+        this.onlineTurnSeq++;
+        this.online.sendAction({ type: 'turnSync', snapshot: this.exportSyncSnapshot() });
+      }
       this.showScoreboard();
     } else {
       await this.finishPlayerTurn(sid);
@@ -2160,7 +2176,17 @@ export class GameController {
   async finishPlayerTurn(sid) {
     if (sid !== this.sessionId || this.isGameOver) return;
 
+    // In Online mode, ONLY the current active player advances the turn & broadcasts authoritative turnSync!
+    if (this.online?.active && this.currentTurn !== this.online.mySeat) {
+      return;
+    }
+
     if (this.players.every((pl) => pl.finished)) {
+      if (this.online?.active) {
+        this.isGameOver = true;
+        this.onlineTurnSeq++;
+        this.online.sendAction({ type: 'turnSync', snapshot: this.exportSyncSnapshot() });
+      }
       this.showScoreboard();
       return;
     }
@@ -2188,6 +2214,15 @@ export class GameController {
         soundFX.playCardDraw();
       }
 
+      // Broadcast authoritative turnSync snapshot to ALL other online players so turns & state can NEVER desync!
+      if (this.online?.active) {
+        this.onlineTurnSeq++;
+        this.online.sendAction({
+          type: 'turnSync',
+          snapshot: this.exportSyncSnapshot(bonusActMsg),
+        });
+      }
+
       // Smoothly swing camera behind the new active player!
       this.focusCameraBehindActive();
       this.dom.phaseSubtitle.textContent = `${this.gameMode === 'solo' ? 'โหมด Solo vs AI' : 'โหมดหลายคน'} (${this.board.maxTiles} ช่อง) — ตาของ ${nextP.name}`;
@@ -2199,6 +2234,93 @@ export class GameController {
     }
 
     await this.beginTurnFlow(sid);
+  }
+
+  // ==================== AUTHORITATIVE ONLINE STATE SNAPSHOT SYNC ====================
+  exportSyncSnapshot(bonusActMsg = '') {
+    return {
+      turnSeq: this.onlineTurnSeq,
+      currentTurn: this.currentTurn,
+      finishedCount: this.finishedCount,
+      isGameOver: this.isGameOver,
+      bonusActMsg,
+      players: this.players.map((p) => ({
+        tileIndex: p.tileIndex,
+        score: p.score,
+        cured: p.cured,
+        keepHandCount: p.keepHandCount,
+        actsPlayed: p.actsPlayed,
+        stepsWalked: p.stepsWalked,
+        rolls: p.rolls,
+        turns: p.turns,
+        finished: p.finished,
+        finishRank: p.finishRank,
+        playedActThisTurn: p.playedActThisTurn,
+        shield: p.shield,
+        boost: p.boost,
+        hasFoodPoison: p.hasFoodPoison,
+        foodPoisonPenalty: p.foodPoisonPenalty,
+        foodPoisonName: p.foodPoisonName,
+        hasCapMoveToOne: p.hasCapMoveToOne,
+        capMoveName: p.capMoveName,
+        requireOddRoll: p.requireOddRoll,
+        requireEvenRoll: p.requireEvenRoll,
+        oddEvenName: p.oddEvenName,
+        hasAllergy: p.hasAllergy,
+        allergyName: p.allergyName,
+        skipNextTurn: p.skipNextTurn,
+        skipTurnName: p.skipTurnName,
+        hand: p.hand,
+        acts: p.acts,
+      })),
+    };
+  }
+
+  applySyncSnapshot(snap) {
+    if (!snap || !Array.isArray(snap.players)) return;
+    if (typeof snap.turnSeq === 'number') {
+      this.onlineTurnSeq = Math.max(this.onlineTurnSeq, snap.turnSeq);
+    }
+    this.currentTurn = Math.max(0, Math.min(snap.currentTurn ?? 0, this.players.length - 1));
+    this.finishedCount = snap.finishedCount ?? this.finishedCount;
+
+    snap.players.forEach((sp, idx) => {
+      const p = this.players[idx];
+      if (!p || !sp) return;
+      p.tileIndex = sp.tileIndex ?? p.tileIndex;
+      p.score = sp.score ?? p.score;
+      p.cured = sp.cured ?? p.cured;
+      p.keepHandCount = sp.keepHandCount ?? p.keepHandCount;
+      p.actsPlayed = sp.actsPlayed ?? p.actsPlayed;
+      p.stepsWalked = sp.stepsWalked ?? p.stepsWalked;
+      p.rolls = sp.rolls ?? p.rolls;
+      p.turns = sp.turns ?? p.turns;
+      p.finished = !!sp.finished;
+      p.finishRank = sp.finishRank ?? null;
+      p.playedActThisTurn = !!sp.playedActThisTurn;
+      p.shield = !!sp.shield;
+      p.boost = sp.boost ?? 0;
+      p.hasFoodPoison = !!sp.hasFoodPoison;
+      p.foodPoisonPenalty = sp.foodPoisonPenalty ?? 2;
+      p.foodPoisonName = sp.foodPoisonName || '';
+      p.hasCapMoveToOne = !!sp.hasCapMoveToOne;
+      p.capMoveName = sp.capMoveName || '';
+      p.requireOddRoll = !!sp.requireOddRoll;
+      p.requireEvenRoll = !!sp.requireEvenRoll;
+      p.oddEvenName = sp.oddEvenName || '';
+      p.hasAllergy = !!sp.hasAllergy;
+      p.allergyName = sp.allergyName || '';
+      p.skipNextTurn = !!sp.skipNextTurn;
+      p.skipTurnName = sp.skipTurnName || '';
+      if (Array.isArray(sp.hand)) p.hand = sp.hand;
+      if (Array.isArray(sp.acts)) p.acts = sp.acts;
+    });
+
+    this.syncAllPawnPositions();
+    this.updatePlayProgress();
+    this.renderPlayersPanel();
+    this.renderAilments();
+    this.renderHand();
   }
 
   async grantDrawCards(pIdx, count, title, desc, sid) {
@@ -2499,7 +2621,7 @@ export class GameController {
       this.recordInterruptSkip(msg.seat);
     } else if (msg.type === 'roll') {
       this.clearInterruptWindow();
-      this.rollDiceTurn(msg.rolled, true);
+      this.rollDiceTurn(msg.rolled, true, msg.seat);
     } else if (msg.type === 'drawTurn') {
       this.clearInterruptWindow();
       this.chooseDrawCardInsteadOfRoll(true, msg.payload);
@@ -2512,6 +2634,33 @@ export class GameController {
       }
     } else if (msg.type === 'act') {
       this.executeActCard(msg.actIndex, msg.targetIndex, true, msg.meta, msg.actorIdx ?? msg.seat, !!msg.isOffTurnInterrupt);
+    } else if (msg.type === 'statePatch' && msg.snapshot) {
+      this.applySyncSnapshot(msg.snapshot);
+      this.updateRollButtonState();
+    } else if (msg.type === 'turnSync' && msg.snapshot) {
+      const snap = msg.snapshot;
+      if (typeof snap.turnSeq === 'number' && snap.turnSeq <= this.onlineTurnSeq) return;
+
+      // Cancel any lingering roll/interrupt UI before snapping authoritatively into the new turn
+      this.clearInterruptWindow();
+      this.dice.hideImmediately();
+      this.gameScene.hideLandingRing();
+      this.dom.choiceModal.classList.add('hidden');
+      this.dom.curePrompt.classList.add('hidden');
+      this.spotlightCureType = null;
+
+      this.applySyncSnapshot(snap);
+
+      if (snap.isGameOver || this.players.every((pl) => pl.finished)) {
+        this.showScoreboard();
+        return;
+      }
+
+      const nextP = this.activePlayer;
+      this.focusCameraBehindActive();
+      this.dom.phaseSubtitle.textContent = `โหมดหลายคน (${this.board.maxTiles} ช่อง) — ตาของ ${nextP.name}`;
+      this.showCenterAlert(`🎯 ตาของ ${nextP.name}`, `ช่องปัจจุบัน #${nextP.tileIndex + 1}${snap.bonusActMsg || ''}`, true, 1700);
+      this.beginTurnFlow(this.sessionId);
     }
   }
 
