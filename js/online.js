@@ -1,10 +1,19 @@
-// PeerJS WebRTC 5-digit Online Room Multiplayer (2-4 players across devices)
-// Uses global Peer loaded via CDN script in index.html
+// Reliable Cross-Device Online Room Multiplayer (2-4 players across 4G/5G/Wi-Fi, iOS/Android/PC)
+// Uses TLS WebSocket MQTT Relay (no WebRTC NAT/CGNAT blocking!) with multi-broker failover,
+// automatic join retries, mobile app-switch reconnect, and message deduplication.
 
-const ROOM_PREFIX = 'phak3d-room-';
+const BROKERS = [
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://test.mosquitto.org:8081',
+];
+
+const TOPIC_PREFIX = 'phak3d/v2/room/';
 const MAX_SEATS = 4;
 
 const genRoomCode = () => String(10000 + Math.floor(Math.random() * 90000));
+const genId = () =>
+  `p3d_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
 const cleanName = (v, fallback) => {
   const s = String(v || '').trim().slice(0, 14);
   return s || fallback;
@@ -13,13 +22,35 @@ const cleanName = (v, fallback) => {
 export class OnlineManager {
   constructor(callbacks = {}) {
     this.cb = callbacks;
-    this.peer = null;
+    this.client = null;
+    this.clientId = genId();
     this.role = null; // 'host' | 'guest' | null
     this.code = null;
+    this.topic = null;
     this.mySeat = -1;
-    this.seats = []; // [{ name, conn }]
-    this.hostConn = null;
+    this.seats = []; // [{ clientId, name, lastSeen }]
     this.started = false;
+    this.joined = false;
+    this.brokerIndex = 0;
+
+    this.joinRetryTimer = null;
+    this.joinAttempts = 0;
+    this.heartbeatTimer = null;
+    this.connectTimeout = null;
+    this.seenMsgIds = new Set();
+    this.sessionSeq = 0;
+
+    // Auto-recover when user switches back from LINE/Messenger after sharing the 5-digit code
+    this._onVisibility = () => {
+      if (document.visibilityState === 'visible' && this.active && this.client) {
+        if (!this.client.connected) {
+          try { this.client.reconnect(); } catch {}
+        } else if (this.role === 'host' && !this.started) {
+          this.emitLobby();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', this._onVisibility);
   }
 
   get active() {
@@ -31,217 +62,348 @@ export class OnlineManager {
     return turnIndex === this.mySeat;
   }
 
+  clearTimers() {
+    if (this.joinRetryTimer) { clearInterval(this.joinRetryTimer); this.joinRetryTimer = null; }
+    if (this.heartbeatTimer) { clearInterval(this.heartbeatTimer); this.heartbeatTimer = null; }
+    if (this.connectTimeout) { clearTimeout(this.connectTimeout); this.connectTimeout = null; }
+  }
+
   close() {
-    if (this.hostConn) {
-      try { this.hostConn.close(); } catch {}
-      this.hostConn = null;
+    this.sessionSeq++;
+    this.clearTimers();
+
+    if (this.client && this.topic && this.client.connected) {
+      try {
+        this.publish({ t: this.role === 'host' ? 'host_close' : 'leave' });
+      } catch {}
     }
-    this.seats.forEach((s) => {
-      if (s.conn) {
-        try { s.conn.close(); } catch {}
-      }
-    });
-    if (this.peer) {
-      try { this.peer.destroy(); } catch {}
-      this.peer = null;
+
+    if (this.client) {
+      const old = this.client;
+      this.client = null;
+      setTimeout(() => {
+        try { old.end(true); } catch {}
+      }, 120);
     }
+
     this.role = null;
     this.code = null;
+    this.topic = null;
     this.mySeat = -1;
     this.seats = [];
     this.started = false;
+    this.joined = false;
+    this.joinAttempts = 0;
+    this.seenMsgIds.clear();
   }
 
-  createRoom(hostName) {
-    this.close();
-    if (typeof window.Peer === 'undefined') {
-      this.cb.onError?.('ไม่สามารถโหลดระบบออนไลน์ (PeerJS) ได้ กรุณาตรวจอินเทอร์เน็ต');
+  publish(payload) {
+    if (!this.client || !this.topic || !this.client.connected) return false;
+    const msgId = `${this.clientId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    const envelope = {
+      ...payload,
+      from: this.clientId,
+      msgId,
+    };
+    this.seenMsgIds.add(msgId);
+    if (this.seenMsgIds.size > 400) {
+      const first = this.seenMsgIds.values().next().value;
+      this.seenMsgIds.delete(first);
+    }
+    try {
+      this.client.publish(this.topic, JSON.stringify(envelope), { qos: 1, retain: false });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  connectToBroker(sid, brokerIdx, onReady) {
+    if (sid !== this.sessionSeq) return;
+    if (typeof window.mqtt === 'undefined') {
+      this.cb.onError?.('ไม่สามารถโหลดระบบออนไลน์ได้ กรุณารีเฟรชหน้าและตรวจอินเทอร์เน็ต');
       return;
     }
 
+    if (this.client) {
+      try { this.client.end(true); } catch {}
+      this.client = null;
+    }
+
+    this.brokerIndex = brokerIdx;
+    const url = BROKERS[brokerIdx];
+    this.clientId = genId();
+
+    const client = window.mqtt.connect(url, {
+      clientId: this.clientId,
+      clean: true,
+      keepalive: 25,
+      reconnectPeriod: 2000,
+      connectTimeout: 5500,
+    });
+    this.client = client;
+
+    let didConnectOnce = false;
+    this.connectTimeout = setTimeout(() => {
+      if (sid !== this.sessionSeq || didConnectOnce) return;
+      try { client.end(true); } catch {}
+      if (brokerIdx + 1 < BROKERS.length) {
+        this.cb.onStatus?.(`กำลังสลับเซิร์ฟเวอร์สำรอง (${brokerIdx + 2}/${BROKERS.length})...`);
+        this.connectToBroker(sid, brokerIdx + 1, onReady);
+      } else {
+        this.cb.onError?.('เชื่อมต่อเซิร์ฟเวอร์ออนไลน์ไม่สำเร็จ กรุณาตรวจอินเทอร์เน็ตแล้วลองใหม่');
+        this.close();
+      }
+    }, 6000);
+
+    client.on('connect', () => {
+      if (sid !== this.sessionSeq || this.client !== client) return;
+      clearTimeout(this.connectTimeout);
+      this.connectTimeout = null;
+
+      client.subscribe(this.topic, { qos: 1 }, (err) => {
+        if (sid !== this.sessionSeq || this.client !== client) return;
+        if (err) {
+          this.cb.onError?.('ไม่สามารถสมัครเข้าช่องสัญญาณห้องได้ กรุณาลองใหม่');
+          return;
+        }
+        if (!didConnectOnce) {
+          didConnectOnce = true;
+          onReady();
+        } else if (this.role === 'host' && !this.started) {
+          this.emitLobby();
+        }
+      });
+    });
+
+    client.on('message', (_topic, buf) => {
+      if (sid !== this.sessionSeq || this.client !== client) return;
+      let msg;
+      try {
+        const text = typeof buf === 'string' ? buf : new TextDecoder().decode(buf);
+        msg = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.from === this.clientId) return;
+      if (msg.msgId) {
+        if (this.seenMsgIds.has(msg.msgId)) return;
+        this.seenMsgIds.add(msg.msgId);
+      }
+      if (msg.to && msg.to !== this.clientId) return;
+
+      if (this.role === 'host') this.handleHostMessage(msg);
+      else if (this.role === 'guest') this.handleGuestMessage(msg);
+    });
+
+    client.on('error', () => {
+      // Handled gracefully by connectTimeout failover or auto-reconnect
+    });
+  }
+
+  // ==================== HOST ====================
+  createRoom(hostName) {
+    this.close();
+    const sid = this.sessionSeq;
     this.role = 'host';
     this.mySeat = 0;
     this.code = genRoomCode();
-    this.seats = [{ name: cleanName(hostName, 'ผู้เล่น 1'), conn: null }];
+    this.topic = `${TOPIC_PREFIX}${this.code}`;
+    this.seats = [{ clientId: null, name: cleanName(hostName, 'ผู้เล่น 1'), lastSeen: Date.now() }];
 
     this.cb.onStatus?.('กำลังสร้างห้องออนไลน์...');
-    this.openHostPeer();
-  }
-
-  openHostPeer() {
-    const peer = new window.Peer(ROOM_PREFIX + this.code);
-    this.peer = peer;
-
-    peer.on('open', () => {
+    this.connectToBroker(sid, 0, () => {
+      this.seats[0].clientId = this.clientId;
       this.cb.onStatus?.(null);
       this.emitLobby();
-    });
-
-    peer.on('connection', (conn) => {
-      conn.on('data', (msg) => this.handleHostMessage(conn, msg));
-      conn.on('close', () => this.handleGuestDisconnect(conn));
-      conn.on('error', () => this.handleGuestDisconnect(conn));
-    });
-
-    peer.on('error', (err) => {
-      if (err.type === 'unavailable-id') {
-        peer.destroy();
-        this.code = genRoomCode();
-        this.openHostPeer();
-        return;
-      }
-      this.cb.onError?.('เชื่อมต่อเซิร์ฟเวอร์ห้องไม่ได้ กรุณาลองใหม่');
+      this.startHeartbeat(sid);
     });
   }
 
-  handleHostMessage(conn, msg) {
-    if (!msg || typeof msg !== 'object') return;
+  handleHostMessage(msg) {
+    // Update lastSeen for known guests
+    const senderIdx = this.seats.findIndex((s) => s.clientId === msg.from);
+    if (senderIdx > 0) {
+      this.seats[senderIdx].lastSeen = Date.now();
+    }
 
     if (msg.t === 'join') {
+      // Duplicate join retry from an already-seated guest -> just re-emit lobby!
+      if (senderIdx > 0) {
+        this.emitLobby();
+        return;
+      }
       if (this.started) {
-        conn.send({ t: 'reject', reason: 'ห้องนี้เริ่มเกมไปแล้ว' });
+        this.publish({ t: 'reject', to: msg.from, reason: 'ห้องนี้เริ่มเกมไปแล้ว' });
         return;
       }
       if (this.seats.length >= MAX_SEATS) {
-        conn.send({ t: 'reject', reason: 'ห้องเต็มแล้ว (สูงสุด 4 คน)' });
+        this.publish({ t: 'reject', to: msg.from, reason: 'ห้องเต็มแล้ว (สูงสุด 4 คน)' });
         return;
       }
       const seatIndex = this.seats.length;
       this.seats.push({
+        clientId: msg.from,
         name: cleanName(msg.name, `ผู้เล่น ${seatIndex + 1}`),
-        conn,
+        lastSeen: Date.now(),
       });
       this.emitLobby();
       return;
     }
 
-    // Relay gameplay actions from guests to everyone (including host)
-    if (msg.t === 'action') {
-      const senderSeat = this.seats.findIndex((s) => s.conn === conn);
-      if (senderSeat === -1) return;
-      const packet = { ...msg, seat: senderSeat };
-      this.broadcast(packet, conn);
+    if (msg.t === 'leave' && senderIdx > 0) {
+      const leftName = this.seats[senderIdx].name;
+      if (!this.started) {
+        this.seats.splice(senderIdx, 1);
+        this.emitLobby();
+      } else {
+        this.seats[senderIdx].disconnected = true;
+        this.cb.onPlayerDisconnected?.(leftName);
+      }
+      return;
+    }
+
+    if (msg.t === 'ping' && senderIdx > 0) {
+      this.publish({ t: 'pong', to: msg.from });
+      return;
+    }
+
+    if (msg.t === 'action' && senderIdx > 0) {
+      const packet = { ...msg, seat: senderIdx };
+      delete packet.from;
+      delete packet.msgId;
       this.cb.onRemoteAction?.(packet);
     }
   }
 
-  handleGuestDisconnect(conn) {
-    const idx = this.seats.findIndex((s) => s.conn === conn);
-    if (idx === -1) return;
-    if (!this.started) {
-      this.seats.splice(idx, 1);
-      this.emitLobby();
-    } else {
-      this.seats[idx].conn = null;
-      this.cb.onPlayerDisconnected?.(this.seats[idx].name);
-    }
-  }
-
   emitLobby() {
-    const names = this.seats.map((s) => s.name);
+    if (this.role !== 'host') return;
+    const players = this.seats.map((s) => s.name);
+    const seatMap = {};
     this.seats.forEach((s, i) => {
-      if (s.conn && s.conn.open) {
-        s.conn.send({ t: 'lobby', code: this.code, players: names, seat: i });
-      }
+      if (s.clientId) seatMap[s.clientId] = i;
     });
-    this.cb.onLobbyUpdate?.({ code: this.code, players: names, isHost: true, mySeat: 0 });
+    this.publish({ t: 'lobby', code: this.code, players, seatMap });
+    this.cb.onLobbyUpdate?.({ code: this.code, players, isHost: true, mySeat: 0 });
   }
 
+  // ==================== GUEST ====================
   joinRoom(codeInput, guestName) {
     this.close();
-    if (typeof window.Peer === 'undefined') {
-      this.cb.onError?.('ไม่สามารถโหลดระบบออนไลน์ (PeerJS) ได้ กรุณาตรวจอินเทอร์เน็ต');
-      return;
-    }
-
     const code = String(codeInput || '').replace(/\D/g, '').slice(0, 5);
     if (code.length !== 5) {
       this.cb.onError?.('กรุณากรอกเลขห้อง 5 หลักให้ครบครับ');
       return;
     }
 
+    const sid = this.sessionSeq;
     this.role = 'guest';
     this.code = code;
+    this.topic = `${TOPIC_PREFIX}${code}`;
+    this.joined = false;
+    this.joinAttempts = 0;
     const name = cleanName(guestName, 'ผู้เล่น');
+
     this.cb.onStatus?.(`กำลังเชื่อมต่อห้อง ${code}...`);
 
-    const peer = new window.Peer();
-    this.peer = peer;
-
-    peer.on('open', () => {
-      const conn = peer.connect(ROOM_PREFIX + code, { reliable: true });
-      this.hostConn = conn;
-
-      conn.on('open', () => {
-        conn.send({ t: 'join', name });
-      });
-
-      conn.on('data', (msg) => this.handleGuestMessage(msg));
-      conn.on('close', () => {
-        if (this.role === 'guest') {
-          this.cb.onError?.('การเชื่อมต่อกับเจ้าของห้องขาดหาย');
+    this.connectToBroker(sid, 0, () => {
+      const sendJoin = () => {
+        if (sid !== this.sessionSeq || this.joined) return;
+        this.joinAttempts++;
+        if (this.joinAttempts > 7) {
+          this.clearTimers();
+          this.cb.onError?.(
+            `ไม่พบห้อง ${code} (ตรวจเลข 5 หลักอีกครั้ง และให้เจ้าของห้องเปิดหน้าห้องรอไว้)`
+          );
+          this.close();
+          return;
         }
-      });
-      conn.on('error', () => {
-        this.cb.onError?.('ไม่สามารถเชื่อมต่อห้องนี้ได้');
-      });
-    });
+        this.cb.onStatus?.(
+          this.joinAttempts === 1
+            ? `กำลังขอเข้าห้อง ${code}...`
+            : `กำลังรอเจ้าของห้อง ${code} ตอบรับ (${this.joinAttempts}/7)...`
+        );
+        this.publish({ t: 'join', name });
+      };
 
-    peer.on('error', () => {
-      this.cb.onError?.('หาห้องไม่เจอ หรืออินเทอร์เน็ตมีปัญหา');
+      sendJoin();
+      this.joinRetryTimer = setInterval(sendJoin, 1800);
     });
   }
 
   handleGuestMessage(msg) {
-    if (!msg || typeof msg !== 'object') return;
     if (msg.t === 'reject') {
+      this.clearTimers();
       this.cb.onError?.(msg.reason || 'เข้าห้องไม่ได้');
       this.close();
       return;
     }
-    if (msg.t === 'lobby') {
-      this.mySeat = msg.seat;
-      this.cb.onStatus?.(null);
-      this.cb.onLobbyUpdate?.({
-        code: msg.code,
-        players: msg.players,
-        isHost: false,
-        mySeat: msg.seat,
-      });
+
+    if (msg.t === 'host_close') {
+      this.clearTimers();
+      this.cb.onError?.('เจ้าของห้องปิดห้องแล้ว');
+      this.close();
       return;
     }
+
+    if (msg.t === 'lobby') {
+      const mySeat = msg.seatMap?.[this.clientId];
+      if (typeof mySeat !== 'number') return;
+      this.joined = true;
+      this.mySeat = mySeat;
+      if (this.joinRetryTimer) {
+        clearInterval(this.joinRetryTimer);
+        this.joinRetryTimer = null;
+      }
+      this.seats = (msg.players || []).map((n) => ({ name: n }));
+      this.cb.onStatus?.(null);
+      this.cb.onLobbyUpdate?.({
+        code: msg.code || this.code,
+        players: msg.players || [],
+        isHost: false,
+        mySeat,
+      });
+      if (!this.heartbeatTimer) this.startHeartbeat(this.sessionSeq);
+      return;
+    }
+
     if (msg.t === 'start') {
+      if (!this.joined) return;
       this.started = true;
       this.cb.onOnlineStart?.(msg.payload);
       return;
     }
+
     if (msg.t === 'action') {
+      if (!this.joined) return;
+      if (msg.seat === this.mySeat) return;
       this.cb.onRemoteAction?.(msg);
     }
+  }
+
+  startHeartbeat(sid) {
+    if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    this.heartbeatTimer = setInterval(() => {
+      if (sid !== this.sessionSeq || !this.active) {
+        clearInterval(this.heartbeatTimer);
+        return;
+      }
+      if (this.role === 'guest' && this.joined) {
+        this.publish({ t: 'ping' });
+      }
+    }, 8000);
   }
 
   // Host broadcasts full board + initial decks/players to start online match
   startMatch(payload) {
     if (this.role !== 'host') return;
     this.started = true;
-    this.broadcast({ t: 'start', payload });
-  }
-
-  broadcast(msg, exceptConn = null) {
-    this.seats.forEach((s) => {
-      if (s.conn && s.conn.open && s.conn !== exceptConn) {
-        s.conn.send(msg);
-      }
-    });
+    this.publish({ t: 'start', payload });
   }
 
   sendAction(actionObj) {
     if (!this.active) return;
-    const packet = { t: 'action', seat: this.mySeat, ...actionObj };
-    if (this.role === 'host') {
-      this.broadcast(packet);
-    } else if (this.hostConn && this.hostConn.open) {
-      this.hostConn.send(packet);
-    }
+    this.publish({ t: 'action', seat: this.mySeat, ...actionObj });
   }
 }
