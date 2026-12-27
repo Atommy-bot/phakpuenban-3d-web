@@ -1,15 +1,15 @@
 import * as THREE from 'three';
 import { GRID_SIZE, PLAYER_COLORS, getBoardGridRadius } from './config.js';
-import { createCartoonCharacter, animateCartoonCharacter } from './character.js?v=14';
+import { createCartoonCharacter, animateCartoonCharacter } from './character.js?v=16';
 import { BackgroundScenery } from './scenery.js';
-import { profileManager } from './profile.js';
+import { profileManager } from './profile.js?v=2';
 
 const AI_PRESETS = [
-  { skinTone: '#ffd1bd', hairStyle: 'catears', faceStyle: 'silly', cheekStyle: 'blush' },
-  { skinTone: '#e8b482', hairStyle: 'spiky', faceStyle: 'cool', cheekStyle: 'normal' },
-  { skinTone: '#c78c56', hairStyle: 'strawhat', faceStyle: 'fierce', cheekStyle: 'mustache' },
-  { skinTone: '#ffe2c2', hairStyle: 'bun', faceStyle: 'uwu', cheekStyle: 'blush' },
-  { skinTone: '#b7f5d2', hairStyle: 'bob', faceStyle: 'happy', cheekStyle: 'freckles' },
+  { bodyStyle: 'chibi', skinTone: '#ffd1bd', hairColor: '#f472b6', outfitStyle: 'hoodie', accentColor: '#f59e0b', hairStyle: 'catears', faceAccessory: 'headphones', backAccessory: 'tail', faceStyle: 'silly', cheekStyle: 'blush' },
+  { bodyStyle: 'hero', skinTone: '#e8b482', hairColor: '#2c1e16', outfitStyle: 'cape', accentColor: '#38bdf8', hairStyle: 'spiky', faceAccessory: 'shades', backAccessory: 'sword', faceStyle: 'cool', cheekStyle: 'normal' },
+  { bodyStyle: 'mascot', skinTone: '#c78c56', hairColor: '#6b3e26', outfitStyle: 'overalls', accentColor: '#4ade80', hairStyle: 'strawhat', faceAccessory: 'scarf', backAccessory: 'backpack', faceStyle: 'fierce', cheekStyle: 'mustache' },
+  { bodyStyle: 'chibi', skinTone: '#ffe2c2', hairColor: '#2c1e16', outfitStyle: 'lanna', accentColor: '#e11d48', hairStyle: 'bun', faceAccessory: 'round_glasses', backAccessory: 'wings', faceStyle: 'uwu', cheekStyle: 'blush' },
+  { bodyStyle: 'mecha', skinTone: '#b7f5d2', hairColor: '#38bdf8', outfitStyle: 'adventurer', accentColor: '#06b6d4', hairStyle: 'bob', faceAccessory: 'none', backAccessory: 'star_orbit', faceStyle: 'happy', cheekStyle: 'freckles' },
 ];
 
 export class GameScene {

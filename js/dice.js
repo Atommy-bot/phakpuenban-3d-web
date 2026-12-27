@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { profileManager } from './profile.js';
+import { profileManager } from './profile.js?v=2';
 import { soundFX } from './audio.js';
 import { createRoundedDiceGeometry, getDiceMaterialsForSkin } from './diceModel.js?v=11';
 

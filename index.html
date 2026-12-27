@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
   <script type="importmap">
     {
@@ -311,45 +311,170 @@
   <section id="customizer-modal" class="modal-overlay hidden">
     <div class="modal-box customizer-modal-box">
       <div class="tutorial-top">
-        <span class="tutorial-step-pill">🎨 ปรับแต่งตัวละครการ์ตูน 3D</span>
+        <span class="tutorial-step-pill">🎨 สตูดิโอแต่งตัวละคร 3D & วาดหน้าเอง</span>
         <button id="btn-close-customizer" class="close-modal-btn">✕</button>
       </div>
 
       <div class="customizer-layout">
         <div class="customizer-preview-col">
           <div id="avatar-preview-host" class="avatar-preview-host"></div>
-          <p class="preview-caption">👆 ลากหมุนดู 360° • แสดงตัวละครพร้อมลูกเต๋าที่ใส่!</p>
+          <p class="preview-caption">👆 ลากหมุนดู 360° • อัปเดตแบบเรียลไทม์!</p>
+          <div class="preview-quick-btns">
+            <button id="btn-cust-zoom-face" class="cust-mini-btn" type="button">🔍 ซูมดูหน้า</button>
+            <button id="btn-cust-randomize" class="cust-mini-btn" type="button">🎲 สุ่มชุด!</button>
+          </div>
           <div id="cust-equipped-summary" class="cust-equipped-summary"></div>
         </div>
 
         <div class="customizer-controls-col">
-          <div class="cust-group cust-wardrobe-box">
-            <label>👑 สกินตัวละครที่ซื้อแล้ว (สวมใส่ / แตะซ้ำเพื่อถอดออก)</label>
-            <div id="cust-owned-char-skins" class="pill-row"></div>
+          <!-- 4 Clean Category Tabs -->
+          <div id="cust-tabs" class="cust-tabs">
+            <button class="cust-tab active" data-tab="model" type="button">🧍 โมเดล & สี</button>
+            <button class="cust-tab" data-tab="outfit" type="button">👕 เสื้อผ้า & ของแต่ง</button>
+            <button class="cust-tab" data-tab="face" type="button">🎨 วาดหน้า / ปั้นหน้า</button>
+            <button class="cust-tab" data-tab="skins" type="button">👑 สกินที่ซื้อ</button>
           </div>
-          <div class="cust-group cust-wardrobe-box">
-            <label>🎲 สกินลูกเต๋าที่ซื้อแล้ว (สวมใส่ / แตะซ้ำเพื่อถอดออก)</label>
-            <div id="cust-owned-dice-skins" class="pill-row"></div>
+
+          <!-- TAB 1: MODEL & COLORS -->
+          <div id="cust-panel-model" class="cust-tab-panel">
+            <div class="cust-group">
+              <label>รูปแบบโมเดล 3D</label>
+              <div id="cust-body-styles" class="pill-row"></div>
+            </div>
+            <div class="cust-group">
+              <label>สีผิว</label>
+              <div id="cust-skin-tones" class="swatch-row"></div>
+            </div>
+            <div class="cust-group">
+              <label>สีผม</label>
+              <div id="cust-hair-colors" class="swatch-row"></div>
+            </div>
+            <div class="cust-group">
+              <label>สีชุดหลัก</label>
+              <div id="cust-outfit-colors" class="swatch-row"></div>
+            </div>
+            <div class="cust-group">
+              <label>สีตกแต่ง / ผ้าพันคอ / รองเท้า</label>
+              <div id="cust-accent-colors" class="swatch-row"></div>
+            </div>
           </div>
-          <div class="cust-group">
-            <label>สีผิว</label>
-            <div id="cust-skin-tones" class="swatch-row"></div>
+
+          <!-- TAB 2: OUTFITS & ACCESSORIES -->
+          <div id="cust-panel-outfit" class="cust-tab-panel hidden">
+            <div class="cust-group">
+              <label>สไตล์ชุดเสื้อผ้า</label>
+              <div id="cust-outfit-styles" class="pill-row"></div>
+            </div>
+            <div class="cust-group">
+              <label>ทรงผม / เครื่องหัว</label>
+              <div id="cust-hair-styles" class="pill-row"></div>
+            </div>
+            <div class="cust-group">
+              <label>เครื่องประดับหน้า & คอ</label>
+              <div id="cust-face-accessories" class="pill-row"></div>
+            </div>
+            <div class="cust-group">
+              <label>ของตกแต่งด้านหลัง</label>
+              <div id="cust-back-accessories" class="pill-row"></div>
+            </div>
           </div>
-          <div class="cust-group">
-            <label>สีชุด</label>
-            <div id="cust-outfit-colors" class="swatch-row"></div>
+
+          <!-- TAB 3: FACE PRESETS & CUSTOM FACE PAINTER -->
+          <div id="cust-panel-face" class="cust-tab-panel hidden">
+            <div class="face-mode-switch">
+              <button id="btn-face-mode-preset" class="face-mode-btn active" type="button">😊 หน้าสำเร็จรูป 3D</button>
+              <button id="btn-face-mode-draw" class="face-mode-btn" type="button">🖌️ วาดหน้าเอง (Custom)</button>
+            </div>
+
+            <!-- Sub-panel A: 3D Preset Face -->
+            <div id="face-preset-panel">
+              <div class="cust-group">
+                <label>หน้าตา & อารมณ์ (3D)</label>
+                <div id="cust-face-styles" class="pill-row"></div>
+              </div>
+              <div class="cust-group">
+                <label>แก้ม & หนวด</label>
+                <div id="cust-cheek-styles" class="pill-row"></div>
+              </div>
+            </div>
+
+            <!-- Sub-panel B: Interactive 2D Face Painter -->
+            <div id="face-painter-panel" class="hidden">
+              <div class="face-painter-layout">
+                <div class="face-canvas-stage" id="face-canvas-stage">
+                  <canvas id="face-paint-canvas" width="256" height="256"></canvas>
+                  <svg id="face-guide-overlay" class="face-guide-overlay" viewBox="0 0 256 256" aria-hidden="true">
+                    <ellipse cx="128" cy="128" rx="112" ry="116" fill="none" stroke="rgba(90,60,30,0.28)" stroke-width="2" stroke-dasharray="6 5" />
+                    <line x1="128" y1="20" x2="128" y2="236" stroke="rgba(90,60,30,0.18)" stroke-width="1.5" stroke-dasharray="4 4" />
+                    <line x1="28" y1="112" x2="228" y2="112" stroke="rgba(90,60,30,0.18)" stroke-width="1.5" stroke-dasharray="4 4" />
+                    <circle cx="88" cy="112" r="18" fill="none" stroke="rgba(90,60,30,0.22)" stroke-width="1.5" stroke-dasharray="3 3" />
+                    <circle cx="168" cy="112" r="18" fill="none" stroke="rgba(90,60,30,0.22)" stroke-width="1.5" stroke-dasharray="3 3" />
+                    <path d="M 104 166 Q 128 184 152 166" fill="none" stroke="rgba(90,60,30,0.22)" stroke-width="1.5" stroke-dasharray="3 3" />
+                  </svg>
+                </div>
+
+                <div class="face-painter-tools">
+                  <div class="painter-tool-row">
+                    <button id="btn-paint-brush" class="painter-btn active" type="button" title="พู่กัน">🖌️ พู่กัน</button>
+                    <button id="btn-paint-eraser" class="painter-btn" type="button" title="ยางลบ">🧽 ยางลบ</button>
+                    <button id="btn-paint-mirror" class="painter-btn active" type="button" title="วาดสมมาตรซ้าย-ขวาพร้อมกัน">🪞 สมมาตร</button>
+                    <button id="btn-paint-guide" class="painter-btn active" type="button" title="เปิด/ปิดเส้นไกด์">📐 ไกด์</button>
+                  </div>
+
+                  <div class="painter-tool-row">
+                    <button id="btn-paint-undo" class="painter-btn" type="button">↩️ ย้อนกลับ</button>
+                    <button id="btn-paint-clear" class="painter-btn danger" type="button">🗑️ ล้างหน้า</button>
+                  </div>
+
+                  <div class="painter-sub-label">ขนาดเส้น</div>
+                  <div id="paint-size-row" class="painter-tool-row">
+                    <button class="painter-size-btn" data-size="4" type="button">เล็ก</button>
+                    <button class="painter-size-btn active" data-size="8" type="button">กลาง</button>
+                    <button class="painter-size-btn" data-size="15" type="button">ใหญ่</button>
+                    <button class="painter-size-btn" data-size="26" type="button">ป้าย</button>
+                  </div>
+
+                  <div class="painter-sub-label">สีพู่กัน</div>
+                  <div class="painter-color-row" id="paint-color-row">
+                    <button class="paint-swatch active" data-color="#1e1410" style="background:#1e1410" title="ดำ"></button>
+                    <button class="paint-swatch" data-color="#ffffff" style="background:#ffffff" title="ขาว"></button>
+                    <button class="paint-swatch" data-color="#ef4444" style="background:#ef4444" title="แดง"></button>
+                    <button class="paint-swatch" data-color="#ff6b9d" style="background:#ff6b9d" title="ชมพูแก้ม"></button>
+                    <button class="paint-swatch" data-color="#f97316" style="background:#f97316" title="ส้ม"></button>
+                    <button class="paint-swatch" data-color="#facc15" style="background:#facc15" title="เหลือง"></button>
+                    <button class="paint-swatch" data-color="#22c55e" style="background:#22c55e" title="เขียว"></button>
+                    <button class="paint-swatch" data-color="#3b82f6" style="background:#3b82f6" title="ฟ้า"></button>
+                    <button class="paint-swatch" data-color="#9333ea" style="background:#9333ea" title="ม่วง"></button>
+                    <button class="paint-swatch" data-color="#7c4a2d" style="background:#7c4a2d" title="น้ำตาล"></button>
+                    <label class="paint-picker-wrap" title="เลือกสีเอง">
+                      🎨
+                      <input id="face-custom-color" type="color" value="#1e1410" />
+                    </label>
+                  </div>
+
+                  <div class="painter-sub-label">แม่แบบเริ่มต้น (แตะเพื่อเติมแล้ววาดต่อได้!)</div>
+                  <div class="painter-tool-row" id="paint-template-row">
+                    <button class="painter-tpl-btn" data-tpl="cute" type="button">😊 ยิ้มใส</button>
+                    <button class="painter-tpl-btn" data-tpl="cat" type="button">🐱 แมวเหมียว</button>
+                    <button class="painter-tpl-btn" data-tpl="sparkle" type="button">✨ ตาวิ้ง</button>
+                    <button class="painter-tpl-btn" data-tpl="cool" type="button">😎 เท่คูล</button>
+                  </div>
+                </div>
+              </div>
+              <p class="painter-tip">💡 วาดบนช่องนี้แล้วหุ่น 3D ด้านซ้ายจะอัปเดตทันที! แสดงให้เพื่อนเห็นในโหมดออนไลน์ด้วยนะ</p>
+            </div>
           </div>
-          <div class="cust-group">
-            <label>ทรงผม / เครื่องหัว</label>
-            <div id="cust-hair-styles" class="pill-row"></div>
-          </div>
-          <div class="cust-group">
-            <label>หน้าตา & อารมณ์ (ปั้นหน้า)</label>
-            <div id="cust-face-styles" class="pill-row"></div>
-          </div>
-          <div class="cust-group">
-            <label>แก้ม & หนวด</label>
-            <div id="cust-cheek-styles" class="pill-row"></div>
+
+          <!-- TAB 4: OWNED SKINS WARDROBE -->
+          <div id="cust-panel-skins" class="cust-tab-panel hidden">
+            <div class="cust-group cust-wardrobe-box">
+              <label>👑 สกินตัวละครที่ซื้อแล้ว (สวมใส่ / แตะซ้ำเพื่อถอดออก)</label>
+              <div id="cust-owned-char-skins" class="pill-row"></div>
+            </div>
+            <div class="cust-group cust-wardrobe-box">
+              <label>🎲 สกินลูกเต๋าที่ซื้อแล้ว (สวมใส่ / แตะซ้ำเพื่อถอดออก)</label>
+              <div id="cust-owned-dice-skins" class="pill-row"></div>
+            </div>
           </div>
         </div>
       </div>
@@ -695,6 +820,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=23"></script>
+  <script type="module" src="js/main.js?v=26"></script>
 </body>
 </html>

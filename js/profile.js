@@ -2,6 +2,13 @@
 
 const STORAGE_KEY = 'phak3d_profile_v1';
 
+export const BODY_STYLES = [
+  { id: 'chibi', name: '🧸 จิบิฟิกเกอร์' },
+  { id: 'hero', name: '🧍 สไตล์ฮีโร่' },
+  { id: 'mascot', name: '🐻 มาสคอตกลม' },
+  { id: 'mecha', name: '🤖 หุ่นยนต์จิ๋ว' },
+];
+
 export const SKIN_TONES = [
   { id: 'cream', name: 'ครีมอ่อน', hex: '#ffe2c2' },
   { id: 'peach', name: 'ขาวอมชมพู', hex: '#ffd1bd' },
@@ -9,6 +16,19 @@ export const SKIN_TONES = [
   { id: 'tan', name: 'ผิวแทน', hex: '#c78c56' },
   { id: 'cocoa', name: 'น้ำตาลเข้ม', hex: '#8c5832' },
   { id: 'mint', name: 'มิ้นต์แฟนตาซี', hex: '#b7f5d2' },
+  { id: 'sky', name: 'ฟ้าพาสเทล', hex: '#bae6fd' },
+  { id: 'lavender', name: 'ม่วงลาเวนเดอร์', hex: '#e9d5ff' },
+];
+
+export const HAIR_COLORS = [
+  { id: 'espresso', name: 'ดำน้ำตาล', hex: '#2c1e16' },
+  { id: 'chestnut', name: 'น้ำตาลอุ่น', hex: '#6b3e26' },
+  { id: 'blonde', name: 'บลอนด์ทอง', hex: '#eab308' },
+  { id: 'berry', name: 'แดงเบอร์รี่', hex: '#be123c' },
+  { id: 'sakura', name: 'ชมพูพาสเทล', hex: '#f472b6' },
+  { id: 'ice', name: 'ฟ้าไอซ์บลู', hex: '#38bdf8' },
+  { id: 'matcha', name: 'เขียวมัทฉะ', hex: '#22c55e' },
+  { id: 'silver', name: 'ขาวเงิน', hex: '#e2e8f0' },
 ];
 
 export const OUTFIT_COLORS = [
@@ -20,15 +40,58 @@ export const OUTFIT_COLORS = [
   { id: 'sakura', name: 'ชมพูซากุระ', hex: '#ec4899' },
   { id: 'charcoal', name: 'เทาเข้มเท่', hex: '#374151' },
   { id: 'teal', name: 'เขียวน้ำทะเล', hex: '#0d9488' },
+  { id: 'cream', name: 'ครีมมินิมอล', hex: '#f5efe2' },
+  { id: 'indigo', name: 'น้ำเงินกรมท่า', hex: '#1e3a8a' },
+];
+
+export const ACCENT_COLORS = [
+  { id: 'gold', name: 'ทองสว่าง', hex: '#f59e0b' },
+  { id: 'cream', name: 'ขาวครีม', hex: '#fff7e6' },
+  { id: 'crimson', name: 'แดงทับทิม', hex: '#e11d48' },
+  { id: 'cyan', name: 'ฟ้านีออน', hex: '#06b6d4' },
+  { id: 'lime', name: 'เขียวสดใส', hex: '#4ade80' },
+  { id: 'violet', name: 'ม่วงสด', hex: '#a855f7' },
+  { id: 'rose', name: 'ชมพูอ่อน', hex: '#fda4af' },
+  { id: 'slate', name: 'ดำกราไฟต์', hex: '#1e293b' },
+];
+
+export const OUTFIT_STYLES = [
+  { id: 'adventurer', name: '🌿 นักผจญภัย' },
+  { id: 'hoodie', name: '🧥 ฮู้ดสตรีท' },
+  { id: 'lanna', name: '🪷 พื้นเมืองล้านนา' },
+  { id: 'overalls', name: '🧑‍🌾 เอี๊ยมชาวสวน' },
+  { id: 'cape', name: '🛡️ อัศวินผ้าคลุม' },
+  { id: 'dress', name: '👗 กระโปรงระบาย' },
 ];
 
 export const HAIR_STYLES = [
   { id: 'sprout', name: '🌱 ยอดผัก' },
-  { id: 'bob', name: '💇 ผมบ๊อบ' },
-  { id: 'spiky', name: '⚡ ผมตั้ง' },
+  { id: 'bob', name: '💇 ผมบ๊อบหน้าม้า' },
+  { id: 'spiky', name: '⚡ ผมตั้งอนิเมะ' },
   { id: 'bun', name: '🍡 มวยผมล้านนา' },
+  { id: 'twintails', name: '🎀 ผมแกละคู่' },
+  { id: 'wavy', name: '✨ ผมยาวลอน' },
   { id: 'strawhat', name: '👒 หมวกชาวสวน' },
   { id: 'catears', name: '🐱 หูแมวเหมียว' },
+  { id: 'bunnyears', name: '🐰 หูกระต่าย' },
+];
+
+export const FACE_ACCESSORIES = [
+  { id: 'none', name: '🚫 ไม่มี' },
+  { id: 'round_glasses', name: '👓 แว่นกลม' },
+  { id: 'shades', name: '🕶️ แว่นกันแดด' },
+  { id: 'scarf', name: '🧣 ผ้าพันคอ' },
+  { id: 'headphones', name: '🎧 หูฟัง' },
+  { id: 'bowtie', name: '🎀 โบว์ผูกคอ' },
+];
+
+export const BACK_ACCESSORIES = [
+  { id: 'backpack', name: '🎒 เป้สมุนไพร' },
+  { id: 'none', name: '🚫 ไม่มี' },
+  { id: 'wings', name: '🪽 ปีกนางฟ้าจิ๋ว' },
+  { id: 'tail', name: '🦊 หางจิ้งจอกฟู' },
+  { id: 'sword', name: '🗡️ ดาบไม้ไผ่' },
+  { id: 'star_orbit', name: '⭐ ดาวลอยรอบตัว' },
 ];
 
 export const FACE_STYLES = [
@@ -194,11 +257,19 @@ const DEFAULT_PROFILE = {
   equippedCharSkin: 'char_default',
   equippedDiceSkin: 'dice_default',
   avatar: {
+    bodyStyle: 'chibi',
     skinTone: '#ffe2c2',
+    hairColor: '#2c1e16',
     outfitColor: '#2e8b57',
+    accentColor: '#f59e0b',
+    outfitStyle: 'adventurer',
     hairStyle: 'sprout',
+    faceAccessory: 'none',
+    backAccessory: 'backpack',
     faceStyle: 'happy',
     cheekStyle: 'blush',
+    useCustomFace: false,
+    customFaceData: '',
   },
 };
 

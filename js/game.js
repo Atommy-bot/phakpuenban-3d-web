@@ -8,7 +8,7 @@ import {
   SCORE_VALUES,
 } from './config.js';
 import { ACT_CARDS, ACT_IDS, ACT_IMAGES, MAX_ACTS } from './acts.js';
-import { profileManager } from './profile.js';
+import { profileManager } from './profile.js?v=2';
 import { soundFX } from './audio.js';
 import { musicPlayer } from './music.js';
 

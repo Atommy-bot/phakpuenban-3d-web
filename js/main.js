@@ -1,22 +1,28 @@
 import * as THREE from 'three';
-import { GameScene } from './scene.js?v=14';
+import { GameScene } from './scene.js?v=17';
 import { BoardSystem } from './board.js';
-import { Dice3D } from './dice.js?v=11';
-import { GameController } from './game.js?v=19';
+import { Dice3D } from './dice.js?v=12';
+import { GameController } from './game.js?v=20';
 import { OnlineManager } from './online.js?v=18';
 import { FloorEffectType, PLAYER_COLORS } from './config.js';
 import {
   profileManager,
+  BODY_STYLES,
   SKIN_TONES,
+  HAIR_COLORS,
   OUTFIT_COLORS,
+  ACCENT_COLORS,
+  OUTFIT_STYLES,
   HAIR_STYLES,
+  FACE_ACCESSORIES,
+  BACK_ACCESSORIES,
   FACE_STYLES,
   CHEEK_STYLES,
   CHARACTER_SKINS,
   DICE_SKINS,
   ALL_SKINS,
-} from './profile.js';
-import { AvatarPreview3D, ShopPreview3D } from './character.js?v=14';
+} from './profile.js?v=2';
+import { AvatarPreview3D, ShopPreview3D } from './character.js?v=16';
 import { soundFX } from './audio.js';
 import { youtubePlayer } from './youtube.js';
 
@@ -454,14 +460,479 @@ async function bootstrap() {
     launchPendingArenaVideoIfSet();
   });
 
-  // ==================== 3D CHARACTER CUSTOMIZER (+ OWNED SKIN WARDROBE: EQUIP & UNEQUIP!) ====================
+  // ==================== 3D CHARACTER CUSTOMIZER (+ DRESS-UP + LIVE FACE PAINTER!) ====================
   let avatarPreview = null;
+  let activeCustTab = 'model';
+  let isFaceZoomed = false;
+
+  // --- Interactive 2D Face Painter State ---
+  const faceCanvas = document.getElementById('face-paint-canvas');
+  const faceCtx = faceCanvas ? faceCanvas.getContext('2d') : null;
+  const faceStage = document.getElementById('face-canvas-stage');
+  const faceGuideOverlay = document.getElementById('face-guide-overlay');
+  const btnCustZoomFace = document.getElementById('btn-cust-zoom-face');
+  const btnFaceModePreset = document.getElementById('btn-face-mode-preset');
+  const btnFaceModeDraw = document.getElementById('btn-face-mode-draw');
+  const facePresetPanel = document.getElementById('face-preset-panel');
+  const facePainterPanel = document.getElementById('face-painter-panel');
+
+  const painter = {
+    tool: 'brush', // 'brush' | 'eraser'
+    color: '#1e1410',
+    size: 8,
+    mirror: true,
+    showGuide: true,
+    drawing: false,
+    lastX: 0,
+    lastY: 0,
+    undoStack: [],
+    loadedFromProfile: false,
+  };
+
+  function syncFaceStageBackdrop() {
+    if (!faceStage) return;
+    const av = profileManager.data.avatar;
+    const isMecha = av.bodyStyle === 'mecha';
+    const isGolden = profileManager.data.equippedCharSkin === 'char_golden';
+    faceStage.style.background = isMecha ? '#0f172a' : isGolden ? '#fde047' : av.skinTone || '#ffe2c2';
+  }
+
+  function exportCompactFaceDataUrl() {
+    if (!faceCanvas) return '';
+    // Export crisp 192x192 PNG (typically 3-9 KB, instant over MQTT online sync!)
+    const tmp = document.createElement('canvas');
+    tmp.width = 192;
+    tmp.height = 192;
+    const tctx = tmp.getContext('2d');
+    tctx.drawImage(faceCanvas, 0, 0, 192, 192);
+    let url = tmp.toDataURL('image/png');
+    if (url.length > 26000) {
+      tmp.width = 128;
+      tmp.height = 128;
+      tctx.clearRect(0, 0, 128, 128);
+      tctx.drawImage(faceCanvas, 0, 0, 128, 128);
+      url = tmp.toDataURL('image/png');
+    }
+    return url;
+  }
+
+  function pushFaceUndoSnapshot() {
+    if (!faceCtx || !faceCanvas) return;
+    try {
+      painter.undoStack.push(faceCtx.getImageData(0, 0, faceCanvas.width, faceCanvas.height));
+      if (painter.undoStack.length > 25) painter.undoStack.shift();
+    } catch {}
+  }
+
+  function persistDrawnFaceToProfile(activateCustom = true) {
+    const dataUrl = exportCompactFaceDataUrl();
+    const patch = { customFaceData: dataUrl };
+    if (activateCustom) patch.useCustomFace = true;
+    profileManager.updateAvatar(patch);
+    if (activateCustom) {
+      updateFaceModeUI();
+    }
+    avatarPreview?.refreshLiveFaceTexture();
+  }
+
+  function drawFaceTemplate(tplId) {
+    if (!faceCtx || !faceCanvas) return;
+    pushFaceUndoSnapshot();
+    const c = faceCtx;
+    c.clearRect(0, 0, 256, 256);
+    c.lineCap = 'round';
+    c.lineJoin = 'round';
+
+    const drawCheeks = (color = 'rgba(255, 107, 157, 0.55)') => {
+      c.fillStyle = color;
+      c.beginPath();
+      c.ellipse(66, 148, 22, 13, 0, 0, Math.PI * 2);
+      c.ellipse(190, 148, 22, 13, 0, 0, Math.PI * 2);
+      c.fill();
+    };
+
+    if (tplId === 'cute') {
+      drawCheeks();
+      c.fillStyle = '#1e1410';
+      c.beginPath();
+      c.ellipse(88, 114, 16, 20, 0, 0, Math.PI * 2);
+      c.ellipse(168, 114, 16, 20, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#ffffff';
+      c.beginPath();
+      c.arc(82, 106, 6.5, 0, Math.PI * 2);
+      c.arc(162, 106, 6.5, 0, Math.PI * 2);
+      c.arc(93, 121, 3.2, 0, Math.PI * 2);
+      c.arc(173, 121, 3.2, 0, Math.PI * 2);
+      c.fill();
+      c.strokeStyle = '#1e1410';
+      c.lineWidth = 6;
+      c.beginPath();
+      c.arc(128, 154, 20, 0.15 * Math.PI, 0.85 * Math.PI);
+      c.stroke();
+    } else if (tplId === 'cat') {
+      drawCheeks('rgba(255, 130, 170, 0.6)');
+      c.strokeStyle = '#1e1410';
+      c.fillStyle = '#1e1410';
+      c.lineWidth = 6.5;
+      // Happy arched cat eyes
+      c.beginPath();
+      c.arc(88, 116, 17, 1.15 * Math.PI, 1.85 * Math.PI);
+      c.stroke();
+      c.beginPath();
+      c.arc(168, 116, 17, 1.15 * Math.PI, 1.85 * Math.PI);
+      c.stroke();
+      // Tiny triangle nose + ':3' cat mouth
+      c.fillStyle = '#ff6b9d';
+      c.beginPath();
+      c.moveTo(122, 140);
+      c.lineTo(134, 140);
+      c.lineTo(128, 148);
+      c.closePath();
+      c.fill();
+      c.lineWidth = 5.5;
+      c.beginPath();
+      c.arc(116, 158, 12, 0.1 * Math.PI, 0.9 * Math.PI);
+      c.arc(140, 158, 12, 0.1 * Math.PI, 0.9 * Math.PI);
+      c.stroke();
+      // Whiskers
+      c.lineWidth = 4;
+      [[42, 138, 70, 142], [40, 156, 68, 154], [214, 138, 186, 142], [216, 156, 188, 154]].forEach(([x1, y1, x2, y2]) => {
+        c.beginPath();
+        c.moveTo(x1, y1);
+        c.lineTo(x2, y2);
+        c.stroke();
+      });
+    } else if (tplId === 'sparkle') {
+      drawCheeks();
+      // Big anime starry eyes!
+      [88, 168].forEach((ex) => {
+        c.fillStyle = '#2563eb';
+        c.beginPath();
+        c.ellipse(ex, 114, 20, 24, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#1e1b4b';
+        c.beginPath();
+        c.ellipse(ex, 110, 14, 15, 0, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = '#ffffff';
+        c.beginPath();
+        c.arc(ex - 7, 102, 7.5, 0, Math.PI * 2);
+        c.arc(ex + 7, 122, 4, 0, Math.PI * 2);
+        c.fill();
+      });
+      // Sparkle star on cheek
+      c.fillStyle = '#facc15';
+      c.beginPath();
+      c.arc(198, 134, 6, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#f43f5e';
+      c.beginPath();
+      c.arc(128, 160, 14, 0, Math.PI);
+      c.fill();
+    } else if (tplId === 'cool') {
+      c.strokeStyle = '#1e1410';
+      c.fillStyle = '#1e1410';
+      // Bold eyebrows
+      c.lineWidth = 8;
+      c.beginPath();
+      c.moveTo(64, 86);
+      c.lineTo(108, 94);
+      c.moveTo(192, 86);
+      c.lineTo(148, 94);
+      c.stroke();
+      // Sharp determined eyes
+      c.beginPath();
+      c.ellipse(88, 114, 16, 12, 0, 0, Math.PI * 2);
+      c.ellipse(168, 114, 16, 12, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = '#38bdf8';
+      c.beginPath();
+      c.arc(88, 114, 5.5, 0, Math.PI * 2);
+      c.arc(168, 114, 5.5, 0, Math.PI * 2);
+      c.fill();
+      // Confident smirk
+      c.lineWidth = 6.5;
+      c.beginPath();
+      c.moveTo(104, 162);
+      c.quadraticCurveTo(132, 174, 158, 150);
+      c.stroke();
+    }
+
+    const wasCustom = profileManager.data.avatar.useCustomFace;
+    persistDrawnFaceToProfile(true);
+    if (!wasCustom) refreshCustomizerPreview();
+  }
+
+  function loadSavedFaceIntoCanvas() {
+    if (!faceCtx || !faceCanvas) return;
+    const saved = profileManager.data.avatar.customFaceData;
+    faceCtx.clearRect(0, 0, 256, 256);
+    if (saved && saved.startsWith('data:image/')) {
+      const img = new Image();
+      img.onload = () => {
+        faceCtx.clearRect(0, 0, 256, 256);
+        faceCtx.drawImage(img, 0, 0, 256, 256);
+        avatarPreview?.refreshLiveFaceTexture();
+      };
+      img.src = saved;
+    } else if (!painter.loadedFromProfile) {
+      // Pre-populate a friendly subtle starter sketch ONLY when entering Draw mode with an empty canvas
+      painter.loadedFromProfile = true;
+    }
+  }
+
+  function setupFacePainterEvents() {
+    if (!faceCanvas || !faceCtx) return;
+
+    const getCanvasPos = (e) => {
+      const rect = faceCanvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * faceCanvas.width,
+        y: ((e.clientY - rect.top) / rect.height) * faceCanvas.height,
+      };
+    };
+
+    const strokeSegment = (x0, y0, x1, y1) => {
+      faceCtx.save();
+      faceCtx.lineCap = 'round';
+      faceCtx.lineJoin = 'round';
+      faceCtx.lineWidth = painter.size;
+      if (painter.tool === 'eraser') {
+        faceCtx.globalCompositeOperation = 'destination-out';
+        faceCtx.strokeStyle = 'rgba(0,0,0,1)';
+      } else {
+        faceCtx.globalCompositeOperation = 'source-over';
+        faceCtx.strokeStyle = painter.color;
+      }
+
+      const drawOne = (ax, ay, bx, by) => {
+        faceCtx.beginPath();
+        faceCtx.moveTo(ax, ay);
+        faceCtx.lineTo(bx, by);
+        faceCtx.stroke();
+      };
+
+      drawOne(x0, y0, x1, y1);
+      if (painter.mirror) {
+        drawOne(256 - x0, y0, 256 - x1, y1);
+      }
+      faceCtx.restore();
+    };
+
+    faceCanvas.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      pushFaceUndoSnapshot();
+      painter.drawing = true;
+      const pt = getCanvasPos(e);
+      painter.lastX = pt.x;
+      painter.lastY = pt.y;
+      faceCanvas.setPointerCapture?.(e.pointerId);
+
+      // Ensure 3D preview is in live custom-face mode on first brush stroke!
+      if (!profileManager.data.avatar.useCustomFace) {
+        profileManager.updateAvatar({ useCustomFace: true });
+        updateFaceModeUI();
+        refreshCustomizerPreview();
+      }
+
+      strokeSegment(pt.x, pt.y, pt.x + 0.1, pt.y + 0.1);
+      avatarPreview?.refreshLiveFaceTexture();
+    });
+
+    faceCanvas.addEventListener('pointermove', (e) => {
+      if (!painter.drawing) return;
+      e.preventDefault();
+      const pt = getCanvasPos(e);
+      strokeSegment(painter.lastX, painter.lastY, pt.x, pt.y);
+      painter.lastX = pt.x;
+      painter.lastY = pt.y;
+      avatarPreview?.refreshLiveFaceTexture();
+    });
+
+    const endStroke = () => {
+      if (!painter.drawing) return;
+      painter.drawing = false;
+      persistDrawnFaceToProfile(true);
+    };
+    faceCanvas.addEventListener('pointerup', endStroke);
+    faceCanvas.addEventListener('pointercancel', endStroke);
+    faceCanvas.addEventListener('lostpointercapture', endStroke);
+
+    // Painter toolbar buttons
+    const btnBrush = document.getElementById('btn-paint-brush');
+    const btnEraser = document.getElementById('btn-paint-eraser');
+    const btnMirror = document.getElementById('btn-paint-mirror');
+    const btnGuide = document.getElementById('btn-paint-guide');
+
+    btnBrush?.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      painter.tool = 'brush';
+      btnBrush.classList.add('active');
+      btnEraser?.classList.remove('active');
+    });
+    btnEraser?.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      painter.tool = 'eraser';
+      btnEraser.classList.add('active');
+      btnBrush?.classList.remove('active');
+    });
+    btnMirror?.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      painter.mirror = !painter.mirror;
+      btnMirror.classList.toggle('active', painter.mirror);
+    });
+    btnGuide?.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      painter.showGuide = !painter.showGuide;
+      btnGuide.classList.toggle('active', painter.showGuide);
+      faceGuideOverlay?.classList.toggle('hidden', !painter.showGuide);
+    });
+    document.getElementById('btn-paint-undo')?.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      const prev = painter.undoStack.pop();
+      if (prev) {
+        faceCtx.putImageData(prev, 0, 0);
+        persistDrawnFaceToProfile(profileManager.data.avatar.useCustomFace);
+      }
+    });
+    document.getElementById('btn-paint-clear')?.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      pushFaceUndoSnapshot();
+      faceCtx.clearRect(0, 0, 256, 256);
+      persistDrawnFaceToProfile(profileManager.data.avatar.useCustomFace);
+    });
+
+    document.querySelectorAll('#paint-size-row .painter-size-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundFX.playButtonClick();
+        painter.size = Number(btn.dataset.size) || 8;
+        document.querySelectorAll('#paint-size-row .painter-size-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    const colorInput = document.getElementById('face-custom-color');
+    document.querySelectorAll('#paint-color-row .paint-swatch').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundFX.playButtonClick();
+        painter.color = btn.dataset.color;
+        painter.tool = 'brush';
+        btnBrush?.classList.add('active');
+        btnEraser?.classList.remove('active');
+        if (colorInput) colorInput.value = painter.color;
+        document.querySelectorAll('#paint-color-row .paint-swatch').forEach((b) => b.classList.toggle('active', b === btn));
+      });
+    });
+
+    colorInput?.addEventListener('input', () => {
+      painter.color = colorInput.value;
+      painter.tool = 'brush';
+      btnBrush?.classList.add('active');
+      btnEraser?.classList.remove('active');
+      document.querySelectorAll('#paint-color-row .paint-swatch').forEach((b) => b.classList.remove('active'));
+    });
+
+    document.querySelectorAll('#paint-template-row .painter-tpl-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        soundFX.playGood();
+        drawFaceTemplate(btn.dataset.tpl);
+      });
+    });
+  }
+  setupFacePainterEvents();
+
+  function updateFaceModeUI() {
+    const isCustom = Boolean(profileManager.data.avatar.useCustomFace);
+    btnFaceModePreset?.classList.toggle('active', !isCustom);
+    btnFaceModeDraw?.classList.toggle('active', isCustom);
+    facePresetPanel?.classList.toggle('hidden', isCustom);
+    facePainterPanel?.classList.toggle('hidden', !isCustom);
+    syncFaceStageBackdrop();
+  }
+
+  btnFaceModePreset?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    profileManager.updateAvatar({ useCustomFace: false });
+    updateFaceModeUI();
+    refreshCustomizerPreview();
+  });
+
+  btnFaceModeDraw?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    profileManager.updateAvatar({ useCustomFace: true });
+    // If canvas is totally blank and no saved custom face yet, stamp cute starter so user immediately sees it on 3D!
+    if (!profileManager.data.avatar.customFaceData && faceCtx) {
+      drawFaceTemplate('cute');
+    }
+    updateFaceModeUI();
+    setFaceZoom(true);
+    refreshCustomizerPreview();
+  });
+
+  function setFaceZoom(enabled) {
+    isFaceZoomed = Boolean(enabled);
+    avatarPreview?.setFaceFocus(isFaceZoomed);
+    if (btnCustZoomFace) {
+      btnCustZoomFace.classList.toggle('active', isFaceZoomed);
+      btnCustZoomFace.textContent = isFaceZoomed ? '🧍 ดูเต็มตัว' : '🔍 ซูมดูหน้า';
+    }
+  }
+
+  btnCustZoomFace?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    setFaceZoom(!isFaceZoomed);
+  });
+
+  document.getElementById('btn-cust-randomize')?.addEventListener('click', () => {
+    soundFX.playGood();
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+    profileManager.updateAvatar({
+      bodyStyle: pick(BODY_STYLES).id,
+      skinTone: pick(SKIN_TONES).hex,
+      hairColor: pick(HAIR_COLORS).hex,
+      outfitColor: pick(OUTFIT_COLORS).hex,
+      accentColor: pick(ACCENT_COLORS).hex,
+      outfitStyle: pick(OUTFIT_STYLES).id,
+      hairStyle: pick(HAIR_STYLES).id,
+      faceAccessory: pick(FACE_ACCESSORIES).id,
+      backAccessory: pick(BACK_ACCESSORIES).id,
+      faceStyle: pick(FACE_STYLES).id,
+      cheekStyle: pick(CHEEK_STYLES).id,
+    });
+    renderCustomizerControls();
+    refreshCustomizerPreview();
+  });
+
+  function switchCustomizerTab(tabName) {
+    activeCustTab = tabName;
+    document.querySelectorAll('#cust-tabs .cust-tab').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.tab === tabName);
+    });
+    ['model', 'outfit', 'face', 'skins'].forEach((t) => {
+      document.getElementById(`cust-panel-${t}`)?.classList.toggle('hidden', t !== tabName);
+    });
+    if (tabName === 'face') {
+      updateFaceModeUI();
+      setFaceZoom(true);
+    } else if (isFaceZoomed) {
+      setFaceZoom(false);
+    }
+  }
+
+  document.querySelectorAll('#cust-tabs .cust-tab').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      switchCustomizerTab(btn.dataset.tab);
+    });
+  });
 
   function refreshCustomizerPreview() {
+    syncFaceStageBackdrop();
     avatarPreview?.setConfig(
       profileManager.data.avatar,
       profileManager.data.equippedCharSkin,
-      profileManager.getDiceSkinDef()
+      profileManager.getDiceSkinDef(),
+      faceCanvas
     );
   }
 
@@ -489,7 +960,6 @@ async function bootstrap() {
         b.onclick = () => {
           soundFX.playButtonClick();
           const chosen = b.dataset.charSkin;
-          // Clicking an already-equipped non-default skin unequips it back to char_default!
           const nextId = chosen === eqChar && chosen !== 'char_default' ? 'char_default' : chosen;
           profileManager.buyOrEquip(nextId);
           renderCustomizerControls();
@@ -531,40 +1001,34 @@ async function bootstrap() {
     if (sumEl) {
       const charDef = CHARACTER_SKINS.find((s) => s.id === eqChar) || CHARACTER_SKINS[0];
       const diceDef = DICE_SKINS.find((s) => s.id === eqDice) || DICE_SKINS[0];
+      const bodyDef = BODY_STYLES.find((b) => b.id === av.bodyStyle) || BODY_STYLES[0];
       sumEl.innerHTML = `
-        <span class="eq-chip">🧍 ${eqChar === 'char_default' ? 'ไม่ได้ใส่สกิน' : `${charDef.icon} ${charDef.name}`}</span>
-        <span class="eq-chip">🎲 ${diceDef.icon} ${diceDef.name}</span>
+        <span class="eq-chip">${bodyDef.name}${av.useCustomFace ? ' • 🖌️ หน้าวาดเอง' : ''}</span>
+        <span class="eq-chip">🧍 ${eqChar === 'char_default' ? 'สกินปกติ' : `${charDef.icon} ${charDef.name}`} • 🎲 ${diceDef.icon}</span>
       `;
     }
 
-    const skinHost = document.getElementById('cust-skin-tones');
-    skinHost.innerHTML = SKIN_TONES.map(
-      (s) => `<button class="color-swatch-btn${av.skinTone === s.hex ? ' active' : ''}" style="background:${s.hex}" title="${s.name}" data-val="${s.hex}"></button>`
-    ).join('');
-    skinHost.querySelectorAll('button').forEach((b) => {
-      b.onclick = () => {
-        soundFX.playButtonClick();
-        profileManager.updateAvatar({ skinTone: b.dataset.val });
-        renderCustomizerControls();
-        refreshCustomizerPreview();
-      };
-    });
-
-    const outfitHost = document.getElementById('cust-outfit-colors');
-    outfitHost.innerHTML = OUTFIT_COLORS.map(
-      (c) => `<button class="color-swatch-btn${av.outfitColor === c.hex ? ' active' : ''}" style="background:${c.hex}" title="${c.name}" data-val="${c.hex}"></button>`
-    ).join('');
-    outfitHost.querySelectorAll('button').forEach((b) => {
-      b.onclick = () => {
-        soundFX.playButtonClick();
-        profileManager.updateAvatar({ outfitColor: b.dataset.val });
-        renderCustomizerControls();
-        refreshCustomizerPreview();
-      };
-    });
+    const buildSwatches = (hostId, list, field) => {
+      const host = document.getElementById(hostId);
+      if (!host) return;
+      host.innerHTML = list
+        .map(
+          (item) => `<button class="color-swatch-btn${av[field] === item.hex ? ' active' : ''}" style="background:${item.hex}" title="${item.name}" data-val="${item.hex}"></button>`
+        )
+        .join('');
+      host.querySelectorAll('button').forEach((b) => {
+        b.onclick = () => {
+          soundFX.playButtonClick();
+          profileManager.updateAvatar({ [field]: b.dataset.val });
+          renderCustomizerControls();
+          refreshCustomizerPreview();
+        };
+      });
+    };
 
     const buildPills = (hostId, list, field) => {
       const host = document.getElementById(hostId);
+      if (!host) return;
       host.innerHTML = list
         .map((item) => `<button class="cust-pill${av[field] === item.id ? ' active' : ''}" data-val="${item.id}">${item.name}</button>`)
         .join('');
@@ -578,17 +1042,33 @@ async function bootstrap() {
       });
     };
 
+    // Tab 1: Model & Colors
+    buildPills('cust-body-styles', BODY_STYLES, 'bodyStyle');
+    buildSwatches('cust-skin-tones', SKIN_TONES, 'skinTone');
+    buildSwatches('cust-hair-colors', HAIR_COLORS, 'hairColor');
+    buildSwatches('cust-outfit-colors', OUTFIT_COLORS, 'outfitColor');
+    buildSwatches('cust-accent-colors', ACCENT_COLORS, 'accentColor');
+
+    // Tab 2: Outfits & Accessories
+    buildPills('cust-outfit-styles', OUTFIT_STYLES, 'outfitStyle');
     buildPills('cust-hair-styles', HAIR_STYLES, 'hairStyle');
+    buildPills('cust-face-accessories', FACE_ACCESSORIES, 'faceAccessory');
+    buildPills('cust-back-accessories', BACK_ACCESSORIES, 'backAccessory');
+
+    // Tab 3: Face Presets & Painter
     buildPills('cust-face-styles', FACE_STYLES, 'faceStyle');
     buildPills('cust-cheek-styles', CHEEK_STYLES, 'cheekStyle');
+    updateFaceModeUI();
   }
 
   function openCustomizerModal() {
     customizerModal.classList.remove('hidden');
+    loadSavedFaceIntoCanvas();
     renderCustomizerControls();
     if (!avatarPreview) {
       avatarPreview = new AvatarPreview3D(document.getElementById('avatar-preview-host'));
     }
+    switchCustomizerTab(activeCustTab);
     refreshCustomizerPreview();
     avatarPreview.start();
   }
