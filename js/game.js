@@ -110,6 +110,7 @@ export class GameController {
     this.isBusy = false;
     this.sessionId = 0;
     this.onlineTurnSeq = 0;
+    this.moveAnimToken = 0;
 
     this.cacheDOM();
   }
@@ -224,6 +225,7 @@ export class GameController {
     this.isGameOver = false;
     this.isBusy = false;
     this.onlineTurnSeq = 0;
+    this.moveAnimToken = 0;
     this.currentTurn = 0;
     this.finishedCount = 0;
     this.spotlightCureType = null;
@@ -294,6 +296,7 @@ export class GameController {
     this.dom.ailmentsPanel.classList.remove('hidden');
     this.dom.rollControls.classList.remove('hidden');
     this.dom.tutorialHud.classList.remove('hidden');
+    this.dom.phaseSubtitle.textContent = '🎓 โหมดฝึกสอน (12 ช่อง) — ลองเลื่อนกล้อง ทอยเต๋า และใช้การ์ดรักษาจริง!';
 
     // Give 1 of each key herbal card so learner can cure anything they hit!
     this.players[0].hand = CARD_DECK.slice(0, 5).map((c) => ({ ...c, uid: `tut_${c.id}` }));
@@ -1663,7 +1666,8 @@ export class GameController {
 
   async handleRolledValue(pIdx, diceValue, sid, fromRemote = false) {
     const p = this.players[pIdx];
-    const isRemoteObserver = fromRemote && this.online?.active && pIdx !== this.online.mySeat;
+    const isHostControllingBot = this.online?.active && this.online.role === 'host' && p.isAI;
+    const isRemoteObserver = fromRemote && this.online?.active && pIdx !== this.online.mySeat && !isHostControllingBot;
 
     if (p.skipNextTurn) {
       p.skipNextTurn = false;
@@ -1731,13 +1735,15 @@ export class GameController {
       return;
     }
 
+    const myMoveToken = ++this.moveAnimToken;
+
     const destIdx = this.computeDestinationIndex(p.tileIndex, deltaSteps);
     const destTile = this.board.path[destIdx];
     if (destTile) {
       this.gameScene.showLandingRing(destTile.worldPos);
       soundFX.playTargetHighlight();
       await sleep(380);
-      if (sid !== this.sessionId) return;
+      if (sid !== this.sessionId || myMoveToken !== this.moveAnimToken) return;
     }
 
     let direction = deltaSteps > 0 ? 1 : -1;
@@ -1746,7 +1752,7 @@ export class GameController {
     const hopHeight = 1.65;
 
     for (let step = 0; step < totalSteps; step++) {
-      if (sid !== this.sessionId) return;
+      if (sid !== this.sessionId || myMoveToken !== this.moveAnimToken) return;
 
       let nextIndex = p.tileIndex + direction;
       if (nextIndex < 0) { nextIndex = 0; direction = 1; }
@@ -1773,8 +1779,8 @@ export class GameController {
       }
 
       soundFX.playHop(step);
-      await this.animatePawnHop(pawn, startPos, targetPos, hopDuration, hopHeight, sid);
-      if (sid !== this.sessionId) return;
+      await this.animatePawnHop(pawn, startPos, targetPos, hopDuration, hopHeight, sid, myMoveToken);
+      if (sid !== this.sessionId || myMoveToken !== this.moveAnimToken) return;
 
       this.syncAllPawnPositions();
       this.updatePlayProgress();
@@ -1783,7 +1789,7 @@ export class GameController {
     }
 
     await sleep(220);
-    if (sid !== this.sessionId) return;
+    if (sid !== this.sessionId || myMoveToken !== this.moveAnimToken) return;
     this.gameScene.hideLandingRing();
 
     const landedTile = this.board.path[p.tileIndex];
@@ -1801,12 +1807,12 @@ export class GameController {
     }
   }
 
-  animatePawnHop(pawn, startPos, endPos, durationMs, hopHeight, sid) {
+  animatePawnHop(pawn, startPos, endPos, durationMs, hopHeight, sid, moveToken = this.moveAnimToken) {
     return new Promise((resolve) => {
       if (pawn.userData) pawn.userData.isHopping = true;
       const startTime = performance.now();
       const stepFrame = (now) => {
-        if (sid !== this.sessionId) {
+        if (sid !== this.sessionId || moveToken !== this.moveAnimToken) {
           if (pawn.userData) pawn.userData.isHopping = false;
           return resolve();
         }
@@ -2779,13 +2785,15 @@ export class GameController {
     } else if (msg.type === 'act') {
       this.executeActCard(msg.actIndex, msg.targetIndex, true, msg.meta, msg.actorIdx ?? msg.seat, !!msg.isOffTurnInterrupt);
     } else if (msg.type === 'statePatch' && msg.snapshot) {
+      this.moveAnimToken++;
       this.applySyncSnapshot(msg.snapshot);
       this.updateRollButtonState();
     } else if (msg.type === 'turnSync' && msg.snapshot) {
       const snap = msg.snapshot;
       if (typeof snap.turnSeq === 'number' && snap.turnSeq <= this.onlineTurnSeq) return;
 
-      // Cancel any lingering roll/interrupt/dice-badge UI before snapping authoritatively into the new turn
+      // Cancel any lingering background-tab hop loop / roll / interrupt / dice-badge UI before snapping authoritatively!
+      this.moveAnimToken++;
       this.clearInterruptWindow();
       this.hideDiceBadge();
       this.dice.hideImmediately();
