@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GameScene } from './scene.js';
+import { GameScene } from './scene.js?v=14';
 import { BoardSystem } from './board.js';
 import { Dice3D } from './dice.js?v=11';
 import { GameController } from './game.js?v=18';
@@ -16,7 +16,7 @@ import {
   DICE_SKINS,
   ALL_SKINS,
 } from './profile.js';
-import { AvatarPreview3D, ShopPreview3D } from './character.js?v=12';
+import { AvatarPreview3D, ShopPreview3D } from './character.js?v=14';
 import { soundFX } from './audio.js';
 import { youtubePlayer } from './youtube.js';
 

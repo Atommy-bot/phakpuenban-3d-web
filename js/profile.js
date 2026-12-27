@@ -77,7 +77,7 @@ export const CHARACTER_SKINS = [
     id: 'char_ninja',
     type: 'character',
     name: 'นินจาใบชา',
-    icon: '🥷',
+    icon: '⚔️',
     cost: 350,
     desc: 'ผ้าคาดหัวนินจาสีแดงเข้มพร้อมปลอกคอลับ',
   },

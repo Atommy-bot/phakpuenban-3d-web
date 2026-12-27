@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GRID_SIZE, PLAYER_COLORS, getBoardGridRadius } from './config.js';
-import { createCartoonCharacter, animateCartoonCharacter } from './character.js';
+import { createCartoonCharacter, animateCartoonCharacter } from './character.js?v=14';
 import { BackgroundScenery } from './scenery.js';
 import { profileManager } from './profile.js';
 
