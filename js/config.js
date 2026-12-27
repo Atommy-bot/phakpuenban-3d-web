@@ -84,7 +84,7 @@ export const SPECIAL_TILE_DEFS = [
     name: 'ภูมิแพ้กำเริบ',
     texture: 'assets/tiles/allergy_1.jpg',
     effectType: TileEffectType.AllergyBlockCard,
-    description: 'ห้ามจั่วและใช้การ์ดอื่น จนกว่าจะใช้ "ผักหวานป่า"',
+    description: 'ห้ามใช้การ์ดอื่นทุกใบจนกว่าจะใช้ "ผักหวานป่า" (ยังจั่วการ์ดได้!)',
     weight: 2,
   },
   {
@@ -92,7 +92,7 @@ export const SPECIAL_TILE_DEFS = [
     name: 'ภูมิแพ้',
     texture: 'assets/tiles/allergy_2.png',
     effectType: TileEffectType.AllergyBlockCard,
-    description: 'ห้ามจั่วและใช้การ์ดอื่น จนกว่าจะใช้ "ผักหวานป่า"',
+    description: 'ห้ามใช้การ์ดอื่นทุกใบจนกว่าจะใช้ "ผักหวานป่า" (ยังจั่วการ์ดได้!)',
     weight: 2,
   },
   {
@@ -100,7 +100,7 @@ export const SPECIAL_TILE_DEFS = [
     name: 'ภูมิแพ้',
     texture: 'assets/tiles/allergy_3.png',
     effectType: TileEffectType.AllergyBlockCard,
-    description: 'ห้ามจั่วและใช้การ์ดอื่น จนกว่าจะใช้ "ผักหวานป่า"',
+    description: 'ห้ามใช้การ์ดอื่นทุกใบจนกว่าจะใช้ "ผักหวานป่า" (ยังจั่วการ์ดได้!)',
     weight: 1,
   },
   {

@@ -14,6 +14,21 @@ import { musicPlayer } from './music.js';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// Cryptographically unbiased 1..6 die roll (uniform for Host, Guests, and AI!)
+function rollFairDie1to6() {
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const buf = new Uint32Array(1);
+    // 4294967292 is the largest multiple of 6 below 2^32 (zero modulo bias!)
+    let v;
+    do {
+      crypto.getRandomValues(buf);
+      v = buf[0];
+    } while (v >= 4294967292);
+    return (v % 6) + 1;
+  }
+  return Math.floor(Math.random() * 6) + 1;
+}
+
 function createPlayerState(index, name, isAI = false) {
   return {
     index,
@@ -80,6 +95,8 @@ export class GameController {
     this.interruptSkippedSeats = new Set();
     this.interruptTimerId = null;
     this.interruptResolver = null;
+    this.isPickingInterruptTarget = false;
+    this.turnEventLog = [];
 
     this.handExpanded = false;
     this.briefPopTimer = null;
@@ -219,7 +236,14 @@ export class GameController {
     }
 
     this.players = playerConfigs.map((cfg, idx) => createPlayerState(idx, cfg.name, !!cfg.isAI));
-    this.gameScene.setupPlayerPawns(this.players.length);
+    const customList = playerConfigs.some((c) => c.avatar || c.charSkin)
+      ? playerConfigs.map((c, idx) =>
+          c.avatar
+            ? { ...c.avatar, charSkin: c.charSkin || 'char_default', ringColor: PLAYER_COLORS[idx % PLAYER_COLORS.length] }
+            : null
+        )
+      : null;
+    this.gameScene.setupPlayerPawns(this.players.length, customList);
     this.dice.applySkin(profileManager.getDiceSkinDef());
   }
 
@@ -311,12 +335,13 @@ export class GameController {
       .join('');
   }
 
-  startOnlineAsHost(playerNames, tileCount = 64) {
-    this.resetSession(
-      playerNames.map((n) => ({ name: n, isAI: false })),
-      'online',
-      tileCount
+  startOnlineAsHost(seatInfos, tileCount = 64) {
+    const cfgs = seatInfos.map((s) =>
+      typeof s === 'string'
+        ? { name: s, isAI: false }
+        : { name: s.name, isAI: false, avatar: s.avatar || null, charSkin: s.charSkin || 'char_default' }
     );
+    this.resetSession(cfgs, 'online', tileCount);
     this.dice.hideImmediately();
     this.gameScene.hideLandingRing();
     this.board.reset(tileCount);
@@ -331,14 +356,25 @@ export class GameController {
 
     const payload = {
       board: this.board.exportBoardData(),
-      players: this.players.map((p) => ({ name: p.name, hand: p.hand, acts: p.acts })),
+      players: this.players.map((p, idx) => ({
+        name: p.name,
+        hand: p.hand,
+        acts: p.acts,
+        avatar: cfgs[idx]?.avatar || null,
+        charSkin: cfgs[idx]?.charSkin || 'char_default',
+      })),
     };
     this.online.startMatch(payload);
     this.finishOnlineSetup();
   }
 
   startOnlineAsGuest(payload) {
-    const cfgs = payload.players.map((p) => ({ name: p.name, isAI: false }));
+    const cfgs = payload.players.map((p) => ({
+      name: p.name,
+      isAI: false,
+      avatar: p.avatar || null,
+      charSkin: p.charSkin || 'char_default',
+    }));
     this.resetSession(cfgs, 'online', payload.board?.maxTiles || 64);
     this.dice.hideImmediately();
     this.gameScene.hideLandingRing();
@@ -544,7 +580,7 @@ export class GameController {
       this.dom.rollBtnSub.textContent = 'AI กำลังเล่นในรอบนี้';
     } else if (this.online?.active && !this.canLocalControl()) {
       this.dom.rollBtnTitle.textContent = `รอ ${this.activePlayer.name}`;
-      this.dom.rollBtnSub.textContent = 'กำลังเล่นในเทิร์นของเพื่อน...';
+      this.dom.rollBtnSub.textContent = `กำลังรอ ${this.activePlayer.name} เล่น...`;
     } else if (this.isMulti) {
       this.dom.rollBtnTitle.textContent = `ทอยลูกเต๋า (${this.activePlayer.name})`;
       this.dom.rollBtnSub.textContent = this.activePlayer.boost
@@ -557,6 +593,13 @@ export class GameController {
   }
 
   // ==================== ONLINE 10-SECOND OFF-TURN PRANK WINDOW ====================
+  playerHasUsableOffTurnPrank(p) {
+    if (!p || p.finished || p.isAI || p.hasAllergy) return false;
+    return p.acts.some(
+      (a) => a.kind === 'prank' && this.getValidActTargets(a.id, p.index).length > 0
+    );
+  }
+
   clearInterruptWindow() {
     this.interruptActive = false;
     this.interruptSkippedSeats.clear();
@@ -567,6 +610,11 @@ export class GameController {
     if (this.dom?.interruptBar) {
       this.dom.interruptBar.classList.add('hidden');
     }
+    // Close any lingering off-turn prank target picker when the 10s window expires!
+    if (this.isPickingInterruptTarget && this.dom?.choiceModal) {
+      this.isPickingInterruptTarget = false;
+      this.dom.choiceModal.classList.add('hidden');
+    }
     if (this.interruptResolver) {
       const r = this.interruptResolver;
       this.interruptResolver = null;
@@ -575,31 +623,45 @@ export class GameController {
   }
 
   startInterruptWindow(sid) {
-    // Active in Online mode when there are other unfinished players!
-    const otherSeats = this.players
-      .filter((p) => p.index !== this.currentTurn && !p.finished)
-      .map((p) => p.index);
-    if (!this.online?.active || otherSeats.length === 0) return Promise.resolve();
+    if (!this.online?.active) return Promise.resolve();
+
+    // Only open the 10s prank window if AT LEAST ONE off-turn player actually holds a usable PRANK card!
+    const eligiblePrankers = this.players.filter(
+      (p) => p.index !== this.currentTurn && this.playerHasUsableOffTurnPrank(p)
+    );
+    if (eligiblePrankers.length === 0) {
+      this.isBusy = false;
+      return Promise.resolve();
+    }
 
     return new Promise((resolve) => {
-      // Unlock busy flag immediately so off-turn players CAN play prank/food cards during the 10s window!
+      // Unlock busy flag immediately so off-turn players CAN play prank cards during the 10s window!
       this.isBusy = false;
       this.interruptActive = true;
       this.interruptRemaining = 10;
       this.interruptSkippedSeats = new Set();
       this.interruptResolver = resolve;
 
+      // Auto-skip off-turn players who don't have any usable prank cards (or are AI bots)
+      this.players.forEach((p) => {
+        if (p.index !== this.currentTurn && !p.finished && !this.playerHasUsableOffTurnPrank(p)) {
+          this.interruptSkippedSeats.add(p.index);
+        }
+      });
+
       const isMyTurn = this.online.isMyTurn(this.currentTurn);
+      const myPlayer = this.players[this.online.mySeat];
+      const iCanPrank = !isMyTurn && this.playerHasUsableOffTurnPrank(myPlayer);
+
       this.dom.interruptBar.classList.remove('hidden');
-      this.dom.btnSkipInterrupt.classList.toggle('hidden', isMyTurn);
+      this.dom.btnSkipInterrupt.classList.toggle('hidden', !iCanPrank);
       this.dom.btnSkipInterrupt.disabled = false;
       this.dom.btnSkipInterrupt.textContent = '⏭️ กดข้าม (ไม่ป่วน)';
       this.updateInterruptUI();
       this.updateRollButtonState();
 
-      // If this player is off-turn and holds usable prank/food cards, pop open the hand onto the Food/Prank tab!
-      const myPlayer = this.players[this.online.mySeat];
-      if (!isMyTurn && myPlayer && !myPlayer.finished && myPlayer.acts.length > 0) {
+      // Pop open the hand onto the Food/Prank tab ONLY if this off-turn player has usable prank cards!
+      if (iCanPrank) {
         this.setMobileHandTab('acts');
         this.setHandExpanded(true);
       }
@@ -610,8 +672,8 @@ export class GameController {
           this.clearInterruptWindow();
           return;
         }
-        // Pause countdown while a prank animation or target-picker modal is active
-        if (this.isBusy || !this.dom.choiceModal.classList.contains('hidden')) return;
+        // Only pause countdown while a prank animation is actively running (not if someone sits AFK in target modal!)
+        if (this.isBusy) return;
 
         this.interruptRemaining--;
         this.updateInterruptUI();
@@ -624,10 +686,20 @@ export class GameController {
 
   updateInterruptUI() {
     const isMyTurn = this.online?.isMyTurn(this.currentTurn);
+    const waitingNames = this.players
+      .filter((p) => p.index !== this.currentTurn && !p.finished && !this.interruptSkippedSeats.has(p.index))
+      .map((p) => p.name);
+    const myPlayer = this.players[this.online?.mySeat];
+    const iCanPrank = !isMyTurn && this.playerHasUsableOffTurnPrank(myPlayer) && !this.interruptSkippedSeats.has(myPlayer?.index);
+
     this.dom.interruptCount.textContent = `${this.interruptRemaining} วิ`;
-    this.dom.interruptText.textContent = isMyTurn
-      ? `⏳ รอเพื่อนตัดสินใจใช้การ์ดป่วน หรือกดข้าม...`
-      : `😈 ช่วงป่วน ${this.activePlayer.name}! ใช้การ์ดอาหารเหนือตอนนี้ หรือกดข้าม`;
+    if (isMyTurn) {
+      this.dom.interruptText.textContent = `⏳ รอ ${waitingNames.join(', ') || 'เพื่อน'} ตัดสินใจป่วนหรือกดข้าม...`;
+    } else if (iCanPrank) {
+      this.dom.interruptText.textContent = `😈 ช่วงป่วน ${this.activePlayer.name}! กดใช้การ์ดแกล้งตอนนี้ หรือกดข้าม`;
+    } else {
+      this.dom.interruptText.textContent = `⏳ รอ ${waitingNames.join(', ') || 'เพื่อน'} ตัดสินใจช่วงป่วน...`;
+    }
     this.updateRollButtonState();
   }
 
@@ -660,6 +732,7 @@ export class GameController {
   // ==================== TURN ENTRY & SMART AI ====================
   async beginTurnFlow(sid) {
     if (sid !== this.sessionId || this.isGameOver) return;
+    this.turnEventLog = [];
 
     // Online 10-second off-turn prank window before active player rolls
     if (this.online?.active) {
@@ -669,8 +742,29 @@ export class GameController {
 
     this.unlockTurn();
 
-    if (this.activePlayer?.isAI) {
+    // Run AI turn locally in Solo vs AI, OR on Host when a disconnected online player was taken over by a bot!
+    if (this.activePlayer?.isAI && (!this.online?.active || this.online.role === 'host')) {
       await this.runAITurn(sid);
+    }
+  }
+
+  handleOnlinePlayerLeft(name, seatIdx) {
+    const p = typeof seatIdx === 'number' ? this.players[seatIdx] : this.players.find((pl) => pl.name === name);
+    if (!p || p.disconnected) return;
+    p.disconnected = true;
+    p.isAI = true;
+    if (!p.name.includes('(บอทแทน)')) p.name = `${p.name} (บอทแทน)`;
+    this.renderPlayersPanel();
+    this.showCenterAlert(`⚠️ ${name} ออกจากห้อง`, 'บอทจะเล่นแทนเพื่อไม่ให้เกมค้าง!', false, 2600);
+
+    // If this disconnected player was holding up an interrupt window, auto-skip them
+    if (this.interruptActive) {
+      this.recordInterruptSkip(p.index);
+    }
+
+    // If Host sees it's currently this disconnected player's turn, immediately take over as bot!
+    if (this.online?.role === 'host' && this.currentTurn === p.index && !this.isGameOver && !this.interruptActive && !this.isBusy) {
+      this.runAITurn(this.sessionId);
     }
   }
 
@@ -698,8 +792,8 @@ export class GameController {
       }
     }
 
-    // 2. AI strategically plays a Northern Thai food card to hinder leaders or buff itself!
-    if (this.isMulti && !ai.playedActThisTurn && ai.acts.length > 0) {
+    // 2. AI strategically plays a Northern Thai food card to hinder leaders or buff itself (blocked by Allergy)!
+    if (this.isMulti && !ai.hasAllergy && !ai.playedActThisTurn && ai.acts.length > 0) {
       let chosenActIdx = -1;
       let chosenTarget = -1;
 
@@ -734,9 +828,9 @@ export class GameController {
       }
     }
 
-    // 3. Smart AI: if stuck with persistent ailment and lacking cure (or low on cards), sometimes Draw instead of Roll!
+    // 3. Smart AI: if stuck with persistent ailment and lacking cure (including Allergy!), sometimes Draw instead of Roll!
     const needCureCard = this.hasAnyAilment(ai) && !ai.hand.some((c) => this.canCardCurePlayer(c, ai));
-    if (!ai.hasAllergy && needCureCard && ai.hand.length < this.maxHandSize && Math.random() < 0.45) {
+    if (needCureCard && ai.hand.length < this.maxHandSize && Math.random() < 0.45) {
       this.isBusy = false;
       await this.chooseDrawCardInsteadOfRoll(true);
       return;
@@ -795,11 +889,16 @@ export class GameController {
   }
 
   renderAilments() {
-    const p = this.activePlayer;
-    this.dom.ailmentsPanelTitle.textContent = this.isMulti ? `🩺 สถานะ: ${p.name}` : '🩺 สถานะร่างกาย';
+    // Always show YOUR OWN status in Online & Solo-vs-AI (and active player's status in Local Pass&Play)!
+    const p = this.viewedPlayer || this.activePlayer;
+    this.dom.ailmentsPanelTitle.textContent = this.online?.active || this.gameMode === 'solo'
+      ? `🩺 สถานะของคุณ (${p.name})`
+      : this.isMulti
+        ? `🩺 สถานะ: ${p.name}`
+        : '🩺 สถานะร่างกาย';
 
     const items = [];
-    if (p.hasAllergy) items.push({ title: `🤧 ${p.allergyName} (ล็อกการ์ด)`, cure: 'แก้ด้วย: ผักหวานป่า (+100 แต้ม)' });
+    if (p.hasAllergy) items.push({ title: `🤧 ${p.allergyName} (ห้ามใช้การ์ดอื่น • ยังจั่วได้)`, cure: 'แก้ด้วย: ผักหวานป่า (+100 แต้ม)' });
     if (p.hasFoodPoison) items.push({ title: `🤢 ${p.foodPoisonName} (ทอย -${p.foodPoisonPenalty})`, cure: 'แก้ด้วย: ผักเฮือด (+100 แต้ม)' });
     if (p.hasCapMoveToOne) items.push({ title: `🤒 ${p.capMoveName} (เดินได้แค่ 1 ช่อง)`, cure: 'แก้ด้วย: ผักฮอบแฮบ (+100 แต้ม)' });
     if (p.requireOddRoll) items.push({ title: `😵 ${p.oddEvenName} (ต้องทอยเลขคี่)`, cure: 'แก้ด้วย: ผักกูด (+100 แต้ม)' });
@@ -953,15 +1052,20 @@ export class GameController {
       }
 
       p.acts.forEach((act, idx) => {
+        // Allergy locks USING any food/prank card (while still allowing DRAWING cards!)
         const usableOnTurn =
           isActiveViewer &&
           !this.isBusy &&
           !this.interruptActive &&
+          !p.hasAllergy &&
           !p.playedActThisTurn &&
           this.getValidActTargets(act.id, p.index).length > 0;
+        // Off-turn 10s interrupt window ONLY allows PRANK cards (buff cards are for your own turn!)
         const usableOffTurn =
           canOffTurnInterrupt &&
+          act.kind === 'prank' &&
           !this.isBusy &&
+          !p.hasAllergy &&
           !this.interruptSkippedSeats.has(p.index) &&
           this.getValidActTargets(act.id, p.index).length > 0;
 
@@ -983,7 +1087,13 @@ export class GameController {
         el.addEventListener('click', () => {
           if (!usable) {
             soundFX.playError();
-            this.showCenterAlert('ยังใช้การ์ดอาหารนี้ไม่ได้', 'ใช้ได้ตาละ 1 ใบก่อนทอย (หรือช่วงป่วน 10 วิในโหมดออนไลน์)', false, 1800);
+            if (p.hasAllergy) {
+              this.showCenterAlert('ภูมิแพ้กำเริบ!', 'ห้ามใช้การ์ดอื่นจนกว่าจะใช้ "ผักหวานป่า" (แต่ยังกดจั่วการ์ดหาผักหวานป่าได้!)', false, 2300);
+            } else if (canOffTurnInterrupt && act.kind !== 'prank') {
+              this.showCenterAlert('ช่วงป่วนใช้ได้เฉพาะการ์ดแกล้ง', 'การ์ดช่วย (💚) ใช้ได้เฉพาะในตาของตัวเองครับ', false, 1900);
+            } else {
+              this.showCenterAlert('ยังใช้การ์ดนี้ไม่ได้', 'ใช้ได้ตาละ 1 ใบก่อนทอย (หรือการ์ดแกล้งในช่วงป่วน 10 วิของโหมดออนไลน์)', false, 1800);
+            }
             return;
           }
           this.promptPlayActCard(idx, p.index, usableOffTurn);
@@ -1070,6 +1180,7 @@ export class GameController {
     p.hand.splice(cardIndex, 1);
     soundFX.playCure();
     this.markTutorialStep('cured');
+    this.recordTurnEvent(`ใช้ ${cardName} รักษา${symptomName} (+${SCORE_VALUES.CURE_AILMENT} แต้ม)`);
     this.showCenterAlert(
       `✨ รักษา${symptomName}หายแล้ว! (+${SCORE_VALUES.CURE_AILMENT} แต้ม)`,
       `${p.name} ใช้ "${cardName}" สำเร็จ (เหลือการ์ดผัก ${p.hand.length} ใบ — เลือกจั่วเพิ่มหรือทอยเต๋าได้)`,
@@ -1089,12 +1200,7 @@ export class GameController {
 
     const sid = this.sessionId;
     const p = this.activePlayer;
-
-    if (p.hasAllergy) {
-      soundFX.playError();
-      this.showCenterAlert('ภูมิแพ้กำเริบ!', 'ห้ามจั่วการ์ดใหม่จนกว่าจะใช้ "ผักหวานป่า" รักษาหายก่อน', false, 2300);
-      return;
-    }
+    // Note: Allergy blocks USING other cards, NOT drawing cards — players can always draw to find ผักหวานป่า!
 
     // In Online mode, ONLY the active player's machine runs authoritative Draw/Discard logic and broadcasts turnSync!
     if (fromRemoteOrAI && syncedPayload && this.online?.active) {
@@ -1275,9 +1381,12 @@ export class GameController {
   promptPlayActCard(actIndex, actorIdx = this.currentTurn, isOffTurnInterrupt = false) {
     const actor = this.players[actorIdx];
     const act = actor.acts[actIndex];
+    if (!act || actor.hasAllergy) return;
+    if (isOffTurnInterrupt && (!this.interruptActive || act.kind !== 'prank')) return;
     const validTargets = this.getValidActTargets(act.id, actorIdx);
-    if (!act || validTargets.length === 0) return;
+    if (validTargets.length === 0) return;
 
+    this.isPickingInterruptTarget = Boolean(isOffTurnInterrupt);
     soundFX.playCardSelect();
     this.dom.choiceTitle.textContent = `🍲 ${act.name} (${act.kind === 'prank' ? 'การ์ดแกล้ง' : 'การ์ดช่วย'})`;
     this.dom.choiceDesc.textContent = act.text;
@@ -1297,7 +1406,13 @@ export class GameController {
         <span>ช่อง #${t.tileIndex + 1}${t.shield && act.kind === 'prank' ? ' 🛡️' : ''}</span>
       `;
       btn.onclick = () => {
+        this.isPickingInterruptTarget = false;
         this.dom.choiceModal.classList.add('hidden');
+        if (isOffTurnInterrupt && !this.interruptActive) {
+          soundFX.playError();
+          this.showCenterAlert('หมดช่วงป่วน 10 วินาทีแล้ว!', 'ไม่สามารถใช้การ์ดแกล้งย้อนหลังได้', false, 1800);
+          return;
+        }
         this.executeActCard(actIndex, tIdx, false, null, actorIdx, isOffTurnInterrupt);
       };
       listEl.appendChild(btn);
@@ -1305,6 +1420,7 @@ export class GameController {
 
     document.getElementById('btn-cancel-act').onclick = () => {
       soundFX.playButtonClick();
+      this.isPickingInterruptTarget = false;
       this.dom.choiceModal.classList.add('hidden');
     };
     this.dom.choiceModal.classList.remove('hidden');
@@ -1316,6 +1432,8 @@ export class GameController {
     const target = this.players[targetIndex];
     const act = actor?.acts[actIndex];
     if (!act || !target) return;
+    if (!fromRemote && actor.hasAllergy) return;
+    if (!fromRemote && isOffTurnInterrupt && !this.interruptActive) return;
 
     this.isBusy = true;
     this.updateRollButtonState();
@@ -1495,9 +1613,9 @@ export class GameController {
     this.isBusy = true;
     this.updateRollButtonState();
 
-    const rollValue = forcedRoll ?? (Math.floor(Math.random() * 6) + 1);
+    const rollValue = forcedRoll ?? rollFairDie1to6();
     const pIdx = this.currentTurn;
-    if (!fromRemote && this.online?.active) {
+    if ((!fromRemote || (this.online?.role === 'host' && this.activePlayer?.isAI)) && this.online?.active) {
       this.online.sendAction({ type: 'roll', seat: pIdx, rolled: rollValue });
     }
 
@@ -1520,6 +1638,20 @@ export class GameController {
     await this.handleRolledValue(pIdx, rolled, sid, fromRemote);
   }
 
+  recordTurnEvent(msg) {
+    if (!msg) return;
+    if (!this.turnEventLog) this.turnEventLog = [];
+    if (this.turnEventLog.length < 3) this.turnEventLog.push(msg);
+  }
+
+  hideDiceBadge() {
+    if (this.diceBadgeTimer) {
+      clearTimeout(this.diceBadgeTimer);
+      this.diceBadgeTimer = null;
+    }
+    this.dom.diceBadge?.classList.add('hidden');
+  }
+
   showDiceBadge(val) {
     this.dom.diceResultNum.textContent = String(val);
     this.dom.diceBadge.classList.remove('hidden');
@@ -1536,6 +1668,7 @@ export class GameController {
     if (p.skipNextTurn) {
       p.skipNextTurn = false;
       soundFX.playBad();
+      this.recordTurnEvent('ติดสถานะข้ามเทิร์น (งดเดิน)');
       this.showCenterAlert(`${p.name} ติดสถานะข้ามเทิร์น!`, `ตานี้ถูกงดเดิน (แต้มลูกเต๋า ${diceValue} เป็นโมฆะ)`, false, 2200);
       this.renderPlayersPanel();
       this.renderAilments();
@@ -1547,6 +1680,7 @@ export class GameController {
     if (p.requireOddRoll) {
       if (diceValue % 2 === 0) {
         soundFX.playBad();
+        this.recordTurnEvent(`โลหิตจาง ทอยได้ ${diceValue} (เลขคู่) เดินไม่ได้`);
         this.showCenterAlert('เดินไม่ได้! (โลหิตจางยังไม่หาย)', `${p.name} ทอยได้ ${diceValue} (เลขคู่) ต้องได้ 'เลขคี่' หรือใช้ผักกูดแก้!`, false, 2300);
         if (!isRemoteObserver) await this.finishPlayerTurn(sid);
         return;
@@ -1557,6 +1691,7 @@ export class GameController {
     if (p.requireEvenRoll) {
       if (diceValue % 2 !== 0) {
         soundFX.playBad();
+        this.recordTurnEvent(`หน้ามืด ทอยได้ ${diceValue} (เลขคี่) เดินไม่ได้`);
         this.showCenterAlert('เดินไม่ได้! (หน้ามืดยังไม่หาย)', `${p.name} ทอยได้ ${diceValue} (เลขคี่) ต้องได้ 'เลขคู่' หรือใช้ผักกูดแก้!`, false, 2300);
         if (!isRemoteObserver) await this.finishPlayerTurn(sid);
         return;
@@ -1917,7 +2052,8 @@ export class GameController {
     const floorMod = tile.floorEffect;
     const multiplier = floorMod === FloorEffectType.DoubleEffect ? 2 : 1;
     const isInverted = floorMod === FloorEffectType.InvertGoodToBad;
-    const x2Tag = multiplier > 1 ? '[ผลคูณ ×2] ' : '';
+    const x2Tag = multiplier > 1 ? '[×2] ' : '';
+    this.recordTurnEvent(`ตกช่อง ${isInverted ? '🔮[พลิกผัน] ' : x2Tag}${title}`);
 
     switch (tile.def.effectType) {
       case TileEffectType.FoodPoisonMinus2:
@@ -2014,7 +2150,7 @@ export class GameController {
         await this.offerAilmentCureIfAvailable({
           pIdx,
           ailmentTitle: title,
-          ailmentDesc: 'ติดสถานะภูมิแพ้! ห้ามใช้/จั่วการ์ดอื่นจนกว่าจะใช้ "ผักหวานป่า"',
+          ailmentDesc: 'ติดสถานะภูมิแพ้! ห้ามใช้การ์ดอื่นจนกว่าจะใช้ "ผักหวานป่า" (แต่ยังจั่วการ์ดได้!)',
           requiredCure: CureType.CureAllergy,
           sid,
         });
@@ -2124,9 +2260,6 @@ export class GameController {
             requiredCure: CureType.CureSkipTurn,
             sid,
           });
-        } else if (p.hasAllergy) {
-          soundFX.playBad();
-          this.showCenterAlert(title, 'ภูมิแพ้กำเริบอยู่ จึงไม่สามารถเลือกการ์ดเพิ่มได้!', false, 2200);
         } else if (p.isAI) {
           // AI either picks a food card or skips for +100 pts!
           if (this.isMulti && p.acts.length < MAX_ACTS) {
@@ -2137,6 +2270,7 @@ export class GameController {
             this.showCenterAlert(`💎 ${p.name} ไม่เปลี่ยนการ์ด (+100 แต้ม!)`, 'ได้โบนัสความมั่นใจในมือเดิม!', true, 1800);
           }
         } else if (!this.online?.active || pIdx === this.online.mySeat) {
+          // Players CAN still draw/pick cards under Allergy so they can hunt for ผักหวานป่า!
           soundFX.playGood();
           await this.promptLook3Pick1(pIdx, sid);
         }
@@ -2176,16 +2310,24 @@ export class GameController {
   async finishPlayerTurn(sid) {
     if (sid !== this.sessionId || this.isGameOver) return;
 
-    // In Online mode, ONLY the current active player advances the turn & broadcasts authoritative turnSync!
-    if (this.online?.active && this.currentTurn !== this.online.mySeat) {
+    // In Online mode, ONLY the current active player (or Host controlling a disconnected bot) advances the turn!
+    const isHostRunningBot = this.online?.active && this.online.role === 'host' && this.activePlayer?.isAI;
+    if (this.online?.active && this.currentTurn !== this.online.mySeat && !isHostRunningBot) {
       return;
     }
+
+    // Hide previous roll badge immediately on turn end so it never lingers into next turn!
+    this.hideDiceBadge();
+    const prevPlayerName = this.activePlayer?.name || '';
+    const eventSummary = (this.turnEventLog && this.turnEventLog.length > 0)
+      ? `${prevPlayerName}: ${this.turnEventLog.join(' → ')}`
+      : '';
 
     if (this.players.every((pl) => pl.finished)) {
       if (this.online?.active) {
         this.isGameOver = true;
         this.onlineTurnSeq++;
-        this.online.sendAction({ type: 'turnSync', snapshot: this.exportSyncSnapshot() });
+        this.online.sendAction({ type: 'turnSync', snapshot: this.exportSyncSnapshot('', eventSummary) });
       }
       this.showScoreboard();
       return;
@@ -2219,7 +2361,7 @@ export class GameController {
         this.onlineTurnSeq++;
         this.online.sendAction({
           type: 'turnSync',
-          snapshot: this.exportSyncSnapshot(bonusActMsg),
+          snapshot: this.exportSyncSnapshot(bonusActMsg, eventSummary),
         });
       }
 
@@ -2237,14 +2379,18 @@ export class GameController {
   }
 
   // ==================== AUTHORITATIVE ONLINE STATE SNAPSHOT SYNC ====================
-  exportSyncSnapshot(bonusActMsg = '') {
+  exportSyncSnapshot(bonusActMsg = '', eventSummary = '') {
     return {
       turnSeq: this.onlineTurnSeq,
       currentTurn: this.currentTurn,
       finishedCount: this.finishedCount,
       isGameOver: this.isGameOver,
       bonusActMsg,
+      eventSummary,
       players: this.players.map((p) => ({
+        name: p.name,
+        isAI: !!p.isAI,
+        disconnected: !!p.disconnected,
         tileIndex: p.tileIndex,
         score: p.score,
         cured: p.cured,
@@ -2287,6 +2433,9 @@ export class GameController {
     snap.players.forEach((sp, idx) => {
       const p = this.players[idx];
       if (!p || !sp) return;
+      if (sp.name) p.name = sp.name;
+      if (typeof sp.isAI === 'boolean') p.isAI = sp.isAI;
+      if (typeof sp.disconnected === 'boolean') p.disconnected = sp.disconnected;
       p.tileIndex = sp.tileIndex ?? p.tileIndex;
       p.score = sp.score ?? p.score;
       p.cured = sp.cured ?? p.cured;
@@ -2325,12 +2474,7 @@ export class GameController {
 
   async grantDrawCards(pIdx, count, title, desc, sid) {
     const p = this.players[pIdx];
-    if (p.hasAllergy) {
-      soundFX.playBad();
-      this.showCenterAlert('ภูมิแพ้กำเริบ!', 'โดนล็อกไม่ให้จั่วการ์ดใหม่จนกว่าจะใช้ผักหวานป่า', false, 2200);
-      await sleep(700);
-      return;
-    }
+    // Note: Players CAN still draw cards when afflicted with Allergy so they can find ผักหวานป่า!
 
     const isLocal = !p.isAI && (!this.online?.active || pIdx === this.online.mySeat);
     const drawnLabels = [];
@@ -2641,8 +2785,9 @@ export class GameController {
       const snap = msg.snapshot;
       if (typeof snap.turnSeq === 'number' && snap.turnSeq <= this.onlineTurnSeq) return;
 
-      // Cancel any lingering roll/interrupt UI before snapping authoritatively into the new turn
+      // Cancel any lingering roll/interrupt/dice-badge UI before snapping authoritatively into the new turn
       this.clearInterruptWindow();
+      this.hideDiceBadge();
       this.dice.hideImmediately();
       this.gameScene.hideLandingRing();
       this.dom.choiceModal.classList.add('hidden');
@@ -2659,7 +2804,11 @@ export class GameController {
       const nextP = this.activePlayer;
       this.focusCameraBehindActive();
       this.dom.phaseSubtitle.textContent = `โหมดหลายคน (${this.board.maxTiles} ช่อง) — ตาของ ${nextP.name}`;
-      this.showCenterAlert(`🎯 ตาของ ${nextP.name}`, `ช่องปัจจุบัน #${nextP.tileIndex + 1}${snap.bonusActMsg || ''}`, true, 1700);
+      const alertTitle = snap.eventSummary ? `📢 ${snap.eventSummary}` : `🎯 ตาของ ${nextP.name}`;
+      const alertSub = snap.eventSummary
+        ? `ถัดไป: ตาของ ${nextP.name} (ช่อง #${nextP.tileIndex + 1})${snap.bonusActMsg || ''}`
+        : `ช่องปัจจุบัน #${nextP.tileIndex + 1}${snap.bonusActMsg || ''}`;
+      this.showCenterAlert(alertTitle, alertSub, true, 2600);
       this.beginTurnFlow(this.sessionId);
     }
   }

@@ -29,7 +29,8 @@ export class OnlineManager {
     this.topic = null;
     this.mySeat = -1;
     this.maxSeats = ABSOLUTE_MAX_SEATS;
-    this.seats = []; // [{ clientId, name, lastSeen }]
+    this.tileCount = 64;
+    this.seats = []; // [{ clientId, name, avatar, charSkin, lastSeen }]
     this.started = false;
     this.joined = false;
     this.brokerIndex = 0;
@@ -56,6 +57,11 @@ export class OnlineManager {
       }
     };
     document.addEventListener('visibilitychange', this._onVisibility);
+    window.addEventListener('pagehide', () => {
+      if (this.active && this.client && this.topic && this.client.connected) {
+        try { this.publish({ t: this.role === 'host' ? 'host_close' : 'leave' }); } catch {}
+      }
+    });
   }
 
   get active() {
@@ -211,15 +217,22 @@ export class OnlineManager {
   }
 
   // ==================== HOST ====================
-  createRoom(hostName, maxSeats = ABSOLUTE_MAX_SEATS) {
+  createRoom(hostName, maxSeats = ABSOLUTE_MAX_SEATS, tileCount = 64, avatarInfo = null) {
     this.close();
     const sid = this.sessionSeq;
     this.role = 'host';
     this.mySeat = 0;
     this.maxSeats = Math.max(2, Math.min(ABSOLUTE_MAX_SEATS, Math.round(Number(maxSeats) || ABSOLUTE_MAX_SEATS)));
+    this.tileCount = Math.max(12, Math.min(192, Math.round(Number(tileCount) || 64)));
     this.code = genRoomCode();
     this.topic = `${TOPIC_PREFIX}${this.code}`;
-    this.seats = [{ clientId: null, name: cleanName(hostName, 'ผู้เล่น 1'), lastSeen: Date.now() }];
+    this.seats = [{
+      clientId: null,
+      name: cleanName(hostName, 'ผู้เล่น 1'),
+      avatar: avatarInfo?.avatar || null,
+      charSkin: avatarInfo?.charSkin || 'char_default',
+      lastSeen: Date.now(),
+    }];
 
     this.cb.onStatus?.('กำลังสร้างห้องออนไลน์...');
     this.connectToBroker(sid, 0, () => {
@@ -255,6 +268,8 @@ export class OnlineManager {
       this.seats.push({
         clientId: msg.from,
         name: cleanName(msg.name, `ผู้เล่น ${seatIndex + 1}`),
+        avatar: msg.avatar || null,
+        charSkin: msg.charSkin || 'char_default',
         lastSeen: Date.now(),
       });
       this.emitLobby();
@@ -266,9 +281,10 @@ export class OnlineManager {
       if (!this.started) {
         this.seats.splice(senderIdx, 1);
         this.emitLobby();
-      } else {
+      } else if (!this.seats[senderIdx].disconnected) {
         this.seats[senderIdx].disconnected = true;
-        this.cb.onPlayerDisconnected?.(leftName);
+        this.publish({ t: 'player_left', seat: senderIdx, name: leftName });
+        this.cb.onPlayerDisconnected?.(leftName, senderIdx);
       }
       return;
     }
@@ -301,12 +317,12 @@ export class OnlineManager {
     this.seats.forEach((s, i) => {
       if (s.clientId) seatMap[s.clientId] = i;
     });
-    this.publish({ t: 'lobby', code: this.code, players, seatMap, maxSeats: this.maxSeats });
-    this.cb.onLobbyUpdate?.({ code: this.code, players, maxSeats: this.maxSeats, isHost: true, mySeat: 0 });
+    this.publish({ t: 'lobby', code: this.code, players, seatMap, maxSeats: this.maxSeats, tileCount: this.tileCount });
+    this.cb.onLobbyUpdate?.({ code: this.code, players, maxSeats: this.maxSeats, tileCount: this.tileCount, isHost: true, mySeat: 0 });
   }
 
   // ==================== GUEST ====================
-  joinRoom(codeInput, guestName) {
+  joinRoom(codeInput, guestName, avatarInfo = null) {
     this.close();
     const code = String(codeInput || '').replace(/\D/g, '').slice(0, 5);
     if (code.length !== 5) {
@@ -341,7 +357,12 @@ export class OnlineManager {
             ? `กำลังขอเข้าห้อง ${code}...`
             : `กำลังรอเจ้าของห้อง ${code} ตอบรับ (${this.joinAttempts}/7)...`
         );
-        this.publish({ t: 'join', name });
+        this.publish({
+          t: 'join',
+          name,
+          avatar: avatarInfo?.avatar || null,
+          charSkin: avatarInfo?.charSkin || 'char_default',
+        });
       };
 
       sendJoin();
@@ -359,8 +380,17 @@ export class OnlineManager {
 
     if (msg.t === 'host_close') {
       this.clearTimers();
-      this.cb.onError?.('เจ้าของห้องปิดห้องแล้ว');
+      if (this.started) {
+        this.cb.onHostClosedMatch?.();
+      } else {
+        this.cb.onError?.('เจ้าของห้องปิดห้องแล้ว');
+      }
       this.close();
+      return;
+    }
+
+    if (msg.t === 'player_left') {
+      this.cb.onPlayerDisconnected?.(msg.name || 'ผู้เล่น', msg.seat);
       return;
     }
 
@@ -375,11 +405,13 @@ export class OnlineManager {
       }
       this.seats = (msg.players || []).map((n) => ({ name: n }));
       this.maxSeats = msg.maxSeats || ABSOLUTE_MAX_SEATS;
+      this.tileCount = msg.tileCount || 64;
       this.cb.onStatus?.(null);
       this.cb.onLobbyUpdate?.({
         code: msg.code || this.code,
         players: msg.players || [],
         maxSeats: this.maxSeats,
+        tileCount: this.tileCount,
         isHost: false,
         mySeat,
       });
@@ -410,6 +442,16 @@ export class OnlineManager {
       }
       if (this.role === 'guest' && this.joined) {
         this.publish({ t: 'ping' });
+      } else if (this.role === 'host' && this.started) {
+        // Detect silently dropped guests (closed app / dead battery) after 35s silence -> AI bot takeover!
+        const now = Date.now();
+        this.seats.forEach((s, idx) => {
+          if (idx > 0 && !s.disconnected && s.lastSeen && now - s.lastSeen > 35000) {
+            s.disconnected = true;
+            this.publish({ t: 'player_left', seat: idx, name: s.name });
+            this.cb.onPlayerDisconnected?.(s.name, idx);
+          }
+        });
       }
     }, 8000);
   }

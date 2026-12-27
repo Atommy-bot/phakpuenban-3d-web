@@ -1760,6 +1760,14 @@ html, body {
   transform: translateY(1px);
 }
 
+.primary-btn:disabled {
+  opacity: 0.46;
+  filter: grayscale(0.45);
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
 .secondary-btn {
   background: rgba(255, 255, 255, 0.9);
   color: var(--wood-dark);

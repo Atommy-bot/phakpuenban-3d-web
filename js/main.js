@@ -2,8 +2,8 @@ import * as THREE from 'three';
 import { GameScene } from './scene.js';
 import { BoardSystem } from './board.js';
 import { Dice3D } from './dice.js?v=11';
-import { GameController } from './game.js?v=17';
-import { OnlineManager } from './online.js?v=17';
+import { GameController } from './game.js?v=18';
+import { OnlineManager } from './online.js?v=18';
 import { FloorEffectType, PLAYER_COLORS } from './config.js';
 import {
   profileManager,
@@ -84,7 +84,7 @@ async function bootstrap() {
       onlineEntryView.classList.remove('hidden');
       onlineLobbyView.classList.add('hidden');
     },
-    onLobbyUpdate: ({ code, players, maxSeats = 6, isHost, mySeat }) => {
+    onLobbyUpdate: ({ code, players, maxSeats = 6, tileCount = onlineTiles, isHost, mySeat }) => {
       onlineEntryView.classList.add('hidden');
       onlineLobbyView.classList.remove('hidden');
       onlineRoomCode.textContent = code;
@@ -103,11 +103,11 @@ async function bootstrap() {
         btnOnlineStart.disabled = players.length < 2;
         onlineLobbyHint.textContent =
           players.length < 2
-            ? `ส่งเลขห้อง ${code} ให้เพื่อนเข้าร่วม (${players.length}/${maxSeats} คน • รออย่างน้อย 2 คน)...`
-            : `พร้อมแล้ว ${players.length}/${maxSeats} คน! กดเริ่มเกมได้เลย (${onlineTiles} ช่อง)`;
+            ? `ส่งเลขห้อง ${code} ให้เพื่อนเข้าร่วม (${players.length}/${maxSeats} คน • กระดาน ${tileCount} ช่อง • รออย่างน้อย 2 คน)...`
+            : `พร้อมแล้ว ${players.length}/${maxSeats} คน! กดเริ่มเกมได้เลย (กระดาน ${tileCount} ช่อง)`;
       } else {
         btnOnlineStart.classList.add('hidden');
-        onlineLobbyHint.textContent = `เข้าห้องสำเร็จแล้ว (${players.length}/${maxSeats} คน)! รอเจ้าของห้องกดเริ่มเกม...`;
+        onlineLobbyHint.textContent = `เข้าห้องสำเร็จแล้ว (${players.length}/${maxSeats} คน • กระดาน ${tileCount} ช่อง)! รอเจ้าของห้องกดเริ่มเกม...`;
       }
     },
     onOnlineStart: (payload) => {
@@ -117,14 +117,20 @@ async function bootstrap() {
       startScreen.classList.add('hidden');
       onlineHubModal.classList.add('hidden');
       gameUIElements.forEach((el) => el.classList.remove('hidden'));
+      syncPauseButtonForMode(true);
       gameScene.setMenuMode(false);
       gameScene.handleResize();
       controller.startOnlineAsGuest(payload);
       launchPendingArenaVideoIfSet();
     },
     onRemoteAction: (msg) => controller?.handleRemoteAction(msg),
-    onPlayerDisconnected: (name) => {
-      controller?.showCenterAlert('เพื่อนหลุดการเชื่อมต่อ', `${name} ออกจากห้องแล้ว`, false, 2300);
+    onPlayerDisconnected: (name, seatIdx) => {
+      controller?.handleOnlinePlayerLeft(name, seatIdx);
+    },
+    onHostClosedMatch: () => {
+      soundFX.playError();
+      showStartScreen();
+      controller?.showCenterAlert('เจ้าของห้องปิดห้องแล้ว', 'กลับสู่หน้าหลักเรียบร้อย', false, 2600);
     },
   });
 
@@ -218,6 +224,21 @@ async function bootstrap() {
     }
   }
 
+  function syncPauseButtonForMode(isOnline) {
+    const btnPause = document.getElementById('btn-pause');
+    const btnRestart = document.getElementById('btn-restart');
+    const btnHome = document.getElementById('btn-home');
+    if (btnPause) {
+      btnPause.innerHTML = isOnline ? '<span>⚙️</span><span>ตั้งค่า</span>' : '<span>⏸️</span><span>พักเกม</span>';
+    }
+    if (btnRestart) {
+      btnRestart.classList.toggle('hidden', isOnline);
+    }
+    if (btnHome) {
+      btnHome.textContent = isOnline ? '🚪 ออกจากห้องออนไลน์' : '🏠 กลับหน้าหลัก';
+    }
+  }
+
   function enterSession(config) {
     lastSessionConfig = config;
     soundFX.playStartGame();
@@ -229,6 +250,7 @@ async function bootstrap() {
     customizerModal.classList.add('hidden');
     shopModal.classList.add('hidden');
     gameUIElements.forEach((el) => el.classList.remove('hidden'));
+    syncPauseButtonForMode(false);
     gameScene.setMenuMode(false);
     gameScene.handleResize();
     controller.startNewGame(config);
@@ -393,14 +415,20 @@ async function bootstrap() {
   document.getElementById('btn-online-create').addEventListener('click', () => {
     soundFX.playButtonClick();
     const myName = document.getElementById('online-player-name').value;
-    onlineManager.createRoom(myName, onlineMaxPlayers);
+    onlineManager.createRoom(myName, onlineMaxPlayers, onlineTiles, {
+      avatar: profileManager.data.avatar,
+      charSkin: profileManager.data.equippedCharSkin,
+    });
   });
 
   document.getElementById('btn-online-join').addEventListener('click', () => {
     soundFX.playButtonClick();
     const myName = document.getElementById('online-player-name').value;
     const code = document.getElementById('online-room-input').value;
-    onlineManager.joinRoom(code, myName);
+    onlineManager.joinRoom(code, myName, {
+      avatar: profileManager.data.avatar,
+      charSkin: profileManager.data.equippedCharSkin,
+    });
   });
 
   document.getElementById('btn-copy-code').addEventListener('click', () => {
@@ -415,14 +443,14 @@ async function bootstrap() {
   btnOnlineStart.addEventListener('click', () => {
     soundFX.playStartGame();
     youtubePlayer.startOnUserGesture();
-    const names = onlineManager.seats.map((s) => s.name);
     document.body.classList.remove('in-menu');
     startScreen.classList.add('hidden');
     onlineHubModal.classList.add('hidden');
     gameUIElements.forEach((el) => el.classList.remove('hidden'));
+    syncPauseButtonForMode(true);
     gameScene.setMenuMode(false);
     gameScene.handleResize();
-    controller.startOnlineAsHost(names, onlineTiles);
+    controller.startOnlineAsHost(onlineManager.seats, onlineTiles);
     launchPendingArenaVideoIfSet();
   });
 
@@ -768,6 +796,7 @@ async function bootstrap() {
     document.body.classList.remove('in-menu');
     startScreen.classList.add('hidden');
     gameUIElements.forEach((el) => el.classList.remove('hidden'));
+    syncPauseButtonForMode(false);
     gameScene.setMenuMode(false);
     gameScene.handleResize();
     controller.startInteractiveTutorial();
@@ -1219,6 +1248,13 @@ async function bootstrap() {
   // ==================== IN-GAME CONTROLS ====================
   document.getElementById('btn-home').addEventListener('click', () => {
     soundFX.playButtonClick();
+    if (onlineManager.active && !controller.isGameOver) {
+      const msg =
+        onlineManager.role === 'host'
+          ? 'คุณเป็นเจ้าของห้อง หากออกตอนนี้ห้องจะถูกปิดสำหรับทุกคน ต้องการออกหรือไม่?'
+          : 'ต้องการออกจากห้องออนไลน์นี้หรือไม่? (บอทจะเล่นแทนคุณให้เพื่อนเล่นต่อได้)';
+      if (!window.confirm(msg)) return;
+    }
     closePause();
     showStartScreen();
   });
