@@ -8,6 +8,8 @@ const AI_PRESETS = [
   { skinTone: '#ffd1bd', hairStyle: 'catears', faceStyle: 'silly', cheekStyle: 'blush' },
   { skinTone: '#e8b482', hairStyle: 'spiky', faceStyle: 'cool', cheekStyle: 'normal' },
   { skinTone: '#c78c56', hairStyle: 'strawhat', faceStyle: 'fierce', cheekStyle: 'mustache' },
+  { skinTone: '#ffe2c2', hairStyle: 'bun', faceStyle: 'uwu', cheekStyle: 'blush' },
+  { skinTone: '#b7f5d2', hairStyle: 'bob', faceStyle: 'happy', cheekStyle: 'freckles' },
 ];
 
 export class GameScene {
@@ -367,13 +369,23 @@ export class GameScene {
     });
     if (sameTilePlayers.length <= 1) return { x: 0, z: 0 };
     const slot = sameTilePlayers.indexOf(playerIndex);
-    const offsets = [
-      { x: -0.64, z: -0.58 },
-      { x: 0.64, z: -0.58 },
-      { x: -0.64, z: 0.58 },
-      { x: 0.64, z: 0.58 },
-    ];
-    return offsets[slot % offsets.length];
+    const total = sameTilePlayers.length;
+    if (total <= 4) {
+      const offsets = [
+        { x: -0.64, z: -0.58 },
+        { x: 0.64, z: -0.58 },
+        { x: -0.64, z: 0.58 },
+        { x: 0.64, z: 0.58 },
+      ];
+      return offsets[slot % offsets.length];
+    }
+    // Clean circular arrangement for 5–6 players standing on the same tile!
+    const angle = (slot / total) * Math.PI * 2 - Math.PI / 2;
+    const radius = 0.86;
+    return {
+      x: Math.cos(angle) * radius,
+      z: Math.sin(angle) * radius,
+    };
   }
 
   createLandingRing() {

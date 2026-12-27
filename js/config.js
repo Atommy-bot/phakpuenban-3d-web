@@ -2,13 +2,13 @@ export const GRID_SIZE = 3;
 export const DEFAULT_MAX_TILES = 64;
 export const TILE_COUNT_PRESETS = [32, 64, 96, 128, 160];
 
-export const PLAYER_COLORS = ['#2e8b57', '#dc4a3a', '#2563eb', '#9333ea'];
+export const PLAYER_COLORS = ['#2e8b57', '#dc4a3a', '#2563eb', '#9333ea', '#ea580c', '#0d9488'];
 
 export const SCORE_VALUES = Object.freeze({
   CURE_AILMENT: 100,
   KEEP_HAND_NO_CHANGE: 100,
   PLAY_FOOD_CARD: 50,
-  FINISH_RANK_BONUS: [300, 200, 100, 50],
+  FINISH_RANK_BONUS: [300, 220, 150, 100, 75, 50],
 });
 
 export const TileEffectType = Object.freeze({

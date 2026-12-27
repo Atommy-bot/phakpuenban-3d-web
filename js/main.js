@@ -3,7 +3,7 @@ import { GameScene } from './scene.js';
 import { BoardSystem } from './board.js';
 import { Dice3D } from './dice.js?v=11';
 import { GameController } from './game.js?v=14';
-import { OnlineManager } from './online.js?v=15';
+import { OnlineManager } from './online.js?v=16';
 import { FloorEffectType, PLAYER_COLORS } from './config.js';
 import {
   profileManager,
@@ -55,6 +55,7 @@ async function bootstrap() {
 
   // Online Room state
   let onlineTiles = 64;
+  let onlineMaxPlayers = 6;
 
   // Online Hub sub-views
   const onlineHubChooser = document.getElementById('online-hub-chooser');
@@ -83,7 +84,7 @@ async function bootstrap() {
       onlineEntryView.classList.remove('hidden');
       onlineLobbyView.classList.add('hidden');
     },
-    onLobbyUpdate: ({ code, players, isHost, mySeat }) => {
+    onLobbyUpdate: ({ code, players, maxSeats = 6, isHost, mySeat }) => {
       onlineEntryView.classList.add('hidden');
       onlineLobbyView.classList.remove('hidden');
       onlineRoomCode.textContent = code;
@@ -102,11 +103,11 @@ async function bootstrap() {
         btnOnlineStart.disabled = players.length < 2;
         onlineLobbyHint.textContent =
           players.length < 2
-            ? `ส่งเลขห้อง ${code} ให้เพื่อนเข้าร่วม (รออย่างน้อย 2 คน)...`
-            : `พร้อมแล้ว ${players.length} คน! กดเริ่มเกมได้เลย (${onlineTiles} ช่อง)`;
+            ? `ส่งเลขห้อง ${code} ให้เพื่อนเข้าร่วม (${players.length}/${maxSeats} คน • รออย่างน้อย 2 คน)...`
+            : `พร้อมแล้ว ${players.length}/${maxSeats} คน! กดเริ่มเกมได้เลย (${onlineTiles} ช่อง)`;
       } else {
         btnOnlineStart.classList.add('hidden');
-        onlineLobbyHint.textContent = 'เข้าห้องสำเร็จแล้ว! รอเจ้าของห้องกดเริ่มเกม...';
+        onlineLobbyHint.textContent = `เข้าห้องสำเร็จแล้ว (${players.length}/${maxSeats} คน)! รอเจ้าของห้องกดเริ่มเกม...`;
       }
     },
     onOnlineStart: (payload) => {
@@ -276,6 +277,7 @@ async function bootstrap() {
 
   // ==================== ONLINE HUB (PASS & PLAY + ONLINE 5-DIGIT) ====================
   const localTilePresets = document.querySelectorAll('#local-tile-presets .preset-chip');
+  const onlineMaxPresets = document.querySelectorAll('#online-max-presets .preset-chip');
   const onlineTilePresets = document.querySelectorAll('#online-tile-presets .preset-chip');
   const countTabs = document.querySelectorAll('#player-count-tabs .count-tab');
   const multiNamesList = document.getElementById('multi-names-list');
@@ -299,6 +301,14 @@ async function bootstrap() {
       soundFX.playButtonClick();
       localTiles = Number(btn.dataset.tiles);
       localTilePresets.forEach((b) => b.classList.toggle('active', b === btn));
+    });
+  });
+
+  onlineMaxPresets.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      soundFX.playButtonClick();
+      onlineMaxPlayers = Number(btn.dataset.max) || 6;
+      onlineMaxPresets.forEach((b) => b.classList.toggle('active', b === btn));
     });
   });
 
@@ -377,7 +387,7 @@ async function bootstrap() {
   document.getElementById('btn-online-create').addEventListener('click', () => {
     soundFX.playButtonClick();
     const myName = document.getElementById('online-player-name').value;
-    onlineManager.createRoom(myName);
+    onlineManager.createRoom(myName, onlineMaxPlayers);
   });
 
   document.getElementById('btn-online-join').addEventListener('click', () => {

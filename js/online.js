@@ -9,7 +9,7 @@ const BROKERS = [
 ];
 
 const TOPIC_PREFIX = 'phak3d/v2/room/';
-const MAX_SEATS = 4;
+const ABSOLUTE_MAX_SEATS = 6;
 
 const genRoomCode = () => String(10000 + Math.floor(Math.random() * 90000));
 const genId = () =>
@@ -28,6 +28,7 @@ export class OnlineManager {
     this.code = null;
     this.topic = null;
     this.mySeat = -1;
+    this.maxSeats = ABSOLUTE_MAX_SEATS;
     this.seats = []; // [{ clientId, name, lastSeen }]
     this.started = false;
     this.joined = false;
@@ -203,11 +204,12 @@ export class OnlineManager {
   }
 
   // ==================== HOST ====================
-  createRoom(hostName) {
+  createRoom(hostName, maxSeats = ABSOLUTE_MAX_SEATS) {
     this.close();
     const sid = this.sessionSeq;
     this.role = 'host';
     this.mySeat = 0;
+    this.maxSeats = Math.max(2, Math.min(ABSOLUTE_MAX_SEATS, Math.round(Number(maxSeats) || ABSOLUTE_MAX_SEATS)));
     this.code = genRoomCode();
     this.topic = `${TOPIC_PREFIX}${this.code}`;
     this.seats = [{ clientId: null, name: cleanName(hostName, 'ผู้เล่น 1'), lastSeen: Date.now() }];
@@ -238,8 +240,8 @@ export class OnlineManager {
         this.publish({ t: 'reject', to: msg.from, reason: 'ห้องนี้เริ่มเกมไปแล้ว' });
         return;
       }
-      if (this.seats.length >= MAX_SEATS) {
-        this.publish({ t: 'reject', to: msg.from, reason: 'ห้องเต็มแล้ว (สูงสุด 4 คน)' });
+      if (this.seats.length >= this.maxSeats) {
+        this.publish({ t: 'reject', to: msg.from, reason: `ห้องเต็มแล้ว (สูงสุด ${this.maxSeats} คน)` });
         return;
       }
       const seatIndex = this.seats.length;
@@ -284,8 +286,8 @@ export class OnlineManager {
     this.seats.forEach((s, i) => {
       if (s.clientId) seatMap[s.clientId] = i;
     });
-    this.publish({ t: 'lobby', code: this.code, players, seatMap });
-    this.cb.onLobbyUpdate?.({ code: this.code, players, isHost: true, mySeat: 0 });
+    this.publish({ t: 'lobby', code: this.code, players, seatMap, maxSeats: this.maxSeats });
+    this.cb.onLobbyUpdate?.({ code: this.code, players, maxSeats: this.maxSeats, isHost: true, mySeat: 0 });
   }
 
   // ==================== GUEST ====================
@@ -357,10 +359,12 @@ export class OnlineManager {
         this.joinRetryTimer = null;
       }
       this.seats = (msg.players || []).map((n) => ({ name: n }));
+      this.maxSeats = msg.maxSeats || ABSOLUTE_MAX_SEATS;
       this.cb.onStatus?.(null);
       this.cb.onLobbyUpdate?.({
         code: msg.code || this.code,
         players: msg.players || [],
+        maxSeats: this.maxSeats,
         isHost: false,
         mySeat,
       });
