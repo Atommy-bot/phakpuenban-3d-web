@@ -670,17 +670,21 @@ html, body {
 .interrupt-bar {
   position: fixed;
   top: 86px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: fit-content;
   z-index: 44;
   display: flex;
   align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
   background: rgba(45, 22, 62, 0.94);
   color: #fff;
   border: 2px solid #c084fc;
   border-radius: 16px;
-  padding: 10px 18px;
+  padding: 10px 16px;
   box-shadow: 0 14px 36px rgba(30, 10, 50, 0.42);
   max-width: 94vw;
 }
@@ -1934,11 +1938,13 @@ html, body {
 .center-alert {
   position: fixed;
   top: 8px;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
+  margin: 0 auto;
+  width: fit-content;
+  max-width: min(94vw, 600px);
   z-index: 58;
   pointer-events: none;
-  max-width: min(94vw, 620px);
 }
 
 .center-alert-card {
@@ -1946,12 +1952,13 @@ html, body {
   align-items: center;
   gap: 12px;
   border-radius: 16px;
-  padding: 10px 20px;
+  padding: 10px 18px;
   text-align: left;
   color: #fff;
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.3);
   backdrop-filter: blur(10px);
   animation: topAlertSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+  overflow-wrap: anywhere;
 }
 
 .center-alert-card.good {
@@ -2287,11 +2294,13 @@ body.phase-build #hand-drawer {
 /* ==================== CENTER-SCREEN CURE DECISION PROMPT ==================== */
 .cure-prompt {
   position: fixed;
-  top: 40%;
+  top: 42%;
   left: 50%;
   transform: translate(-50%, -50%);
   z-index: 48;
-  width: min(92vw, 490px);
+  width: min(94vw, 490px);
+  max-height: calc(100dvh - 20px);
+  overflow-y: auto;
   animation: centerAlertPop 0.3s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -3220,35 +3229,67 @@ kbd {
     display: none;
   }
 
-  /* MOBILE PLAY MODE: Compact collapsible top-left status pill */
+  /* MOBILE PLAY MODE: Spacious collapsible top-left status & ailment drawer (never squished!) */
   body:not(.phase-build) #status-sidebar {
-    top: calc(max(6px, env(safe-area-inset-top)) + 52px);
+    top: calc(max(6px, env(safe-area-inset-top)) + 48px);
     left: 6px;
-    width: min(260px, 76vw);
+    right: 6px;
+    width: auto;
+    max-width: min(372px, calc(100vw - 12px));
+    max-height: calc(100dvh - 112px);
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
     gap: 6px;
   }
   .mobile-status-pill {
+    order: -2;
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
     width: fit-content;
-    max-width: 92vw;
+    max-width: 100%;
     background: var(--glass-bg);
     backdrop-filter: blur(10px);
     border: 1.5px solid var(--glass-border);
-    border-radius: 999px;
-    padding: 5px 12px;
+    border-radius: 14px;
+    padding: 6px 12px;
     font-family: var(--font-display);
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 600;
     color: var(--wood-dark);
     box-shadow: var(--shadow-soft);
     cursor: pointer;
+    text-align: left;
+    line-height: 1.3;
+  }
+  .mobile-status-pill.has-ailment {
+    background: #fef2f2;
+    border-color: #ef4444;
+    color: #991b1b;
+    box-shadow: 0 4px 16px rgba(220, 38, 38, 0.25);
   }
   #status-sidebar.mobile-status-collapsed #players-panel,
   #status-sidebar.mobile-status-collapsed #ailments-panel {
     display: none !important;
+  }
+  body:not(.phase-build) #ailments-panel {
+    order: -1;
+    padding: 10px 12px;
+  }
+  body:not(.phase-build) #players-panel {
+    padding: 10px 12px;
+  }
+  body:not(.phase-build) .ailment-pill {
+    padding: 8px 10px;
+  }
+  body:not(.phase-build) .ailment-pill-title {
+    font-size: 13.5px;
+    line-height: 1.35;
+  }
+  body:not(.phase-build) .ailment-pill-cure {
+    font-size: 12px;
+    line-height: 1.3;
   }
 
   /* Compact Play Controls & Tabbed Hand Drawer on Mobile Portrait */
@@ -3343,16 +3384,27 @@ kbd {
   }
   .center-alert {
     top: calc(max(6px, env(safe-area-inset-top)) + 48px);
+    width: min(94vw, 520px);
     max-width: 94vw;
   }
   .center-alert-card {
-    padding: 8px 14px;
+    padding: 9px 14px;
+    gap: 10px;
   }
   .center-alert-title {
-    font-size: 14px;
+    font-size: 14.5px;
   }
   .center-alert-desc {
-    font-size: 12px;
+    font-size: 12.5px;
+  }
+  .cure-prompt-card {
+    padding: 15px 16px;
+  }
+  .cure-prompt-card h2 {
+    font-size: 18px;
+  }
+  .cure-prompt-card p {
+    font-size: 13px;
   }
   .modal-box {
     padding: 16px 16px;
@@ -3577,30 +3629,41 @@ kbd {
     border-radius: 8px;
   }
 
-  /* Play Mode Status: Collapsible Top-Left Pill in Landscape (ZERO board blocking!) */
+  /* Play Mode Status: Collapsible Top-Left Pill in Landscape (spacious, never squished!) */
   body:not(.phase-build) #status-sidebar {
     top: 40px;
     left: 6px;
-    width: 220px;
+    right: auto;
+    width: min(340px, 60vw);
+    max-height: calc(100dvh - 84px);
+    overflow-y: auto;
     gap: 5px;
   }
   .mobile-status-pill {
+    order: -2;
     display: inline-flex;
     align-items: center;
     justify-content: space-between;
     gap: 6px;
     width: fit-content;
+    max-width: 100%;
     background: var(--glass-bg);
     backdrop-filter: blur(10px);
     border: 1.5px solid var(--glass-border);
-    border-radius: 999px;
+    border-radius: 12px;
     padding: 4px 10px;
     font-family: var(--font-display);
-    font-size: 11px;
+    font-size: 11.5px;
     font-weight: 600;
     color: var(--wood-dark);
     box-shadow: var(--shadow-soft);
     cursor: pointer;
+    text-align: left;
+  }
+  .mobile-status-pill.has-ailment {
+    background: #fef2f2;
+    border-color: #ef4444;
+    color: #991b1b;
   }
   #status-sidebar.mobile-status-collapsed #players-panel,
   #status-sidebar.mobile-status-collapsed #ailments-panel {
@@ -3724,7 +3787,8 @@ kbd {
   /* Compact Modals, Alerts, Cure Prompts & Tutorial in Landscape */
   .center-alert {
     top: 4px;
-    max-width: 72vw;
+    width: fit-content;
+    max-width: min(82vw, 560px);
   }
   .center-alert-card {
     padding: 5px 12px;

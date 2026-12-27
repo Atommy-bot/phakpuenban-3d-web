@@ -812,11 +812,18 @@ export class GameController {
           .join('');
     }
 
-    // Keep mobile compact status pill synced
+    // Keep mobile compact status pill synced — show exact ailment name directly when afflicted!
+    const mobBtn = document.getElementById('btn-toggle-mobile-status');
     const mobSum = document.getElementById('mobile-status-summary');
+    if (mobBtn) mobBtn.classList.toggle('has-ailment', items.length > 0);
     if (mobSum && p) {
-      const hpTag = items.length === 0 ? '💚 ปกติ' : `⚠️ ป่วย ${items.length}`;
-      mobSum.textContent = `👤 ${p.name} #${p.tileIndex + 1} • ${p.score} แต้ม • ${hpTag}`;
+      if (items.length === 0) {
+        mobSum.textContent = `👤 ${p.name} #${p.tileIndex + 1} • ${p.score} แต้ม • 💚 ปกติ`;
+      } else if (items.length === 1) {
+        mobSum.textContent = `${items[0].title} • ${items[0].cure.replace(' (+100 แต้ม)', '')}`;
+      } else {
+        mobSum.textContent = `⚠️ ติด ${items.length} อาการ: ${items[0].title} (แตะดูทั้งหมด)`;
+      }
     }
   }
 
