@@ -580,6 +580,8 @@ export class GameController {
     if (!this.online?.active || otherSeats.length === 0) return Promise.resolve();
 
     return new Promise((resolve) => {
+      // Unlock busy flag immediately so off-turn players CAN play prank/food cards during the 10s window!
+      this.isBusy = false;
       this.interruptActive = true;
       this.interruptRemaining = 10;
       this.interruptSkippedSeats = new Set();
@@ -592,6 +594,13 @@ export class GameController {
       this.dom.btnSkipInterrupt.textContent = '⏭️ กดข้าม (ไม่ป่วน)';
       this.updateInterruptUI();
       this.updateRollButtonState();
+
+      // If this player is off-turn and holds usable prank/food cards, pop open the hand onto the Food/Prank tab!
+      const myPlayer = this.players[this.online.mySeat];
+      if (!isMyTurn && myPlayer && !myPlayer.finished && myPlayer.acts.length > 0) {
+        this.setMobileHandTab('acts');
+        this.setHandExpanded(true);
+      }
       this.renderHand();
 
       this.interruptTimerId = setInterval(() => {
@@ -599,6 +608,9 @@ export class GameController {
           this.clearInterruptWindow();
           return;
         }
+        // Pause countdown while a prank animation or target-picker modal is active
+        if (this.isBusy || !this.dom.choiceModal.classList.contains('hidden')) return;
+
         this.interruptRemaining--;
         this.updateInterruptUI();
         if (this.interruptRemaining <= 0) {
@@ -1330,7 +1342,12 @@ export class GameController {
     if (!isOffTurnInterrupt) {
       actor.playedActThisTurn = true;
     } else if (this.online?.active) {
-      this.recordInterruptSkip(actorIdx);
+      // Mark this seat as having acted during the interrupt window (don't finish window until animation completes!)
+      this.interruptSkippedSeats.add(actorIdx);
+      if (actorIdx === this.online.mySeat) {
+        this.dom.btnSkipInterrupt.disabled = true;
+        this.dom.btnSkipInterrupt.textContent = '✓ ใช้การ์ดป่วนแล้ว';
+      }
     }
 
     if (act.kind === 'prank' && target.shield) {
@@ -1439,6 +1456,11 @@ export class GameController {
     this.renderAilments();
     this.renderHand();
     this.updateRollButtonState();
+
+    // Now that the off-turn prank animation is finished, close interrupt window if all off-turn seats are done!
+    if (isOffTurnInterrupt && this.online?.active && this.interruptActive) {
+      this.recordInterruptSkip(actorIdx);
+    }
   }
 
   // ==================== DICE & MOVEMENT ====================
