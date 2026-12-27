@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;500;600;700&family=Sarabun:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=14" />
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.3/dist/mqtt.min.js"></script>
   <script type="importmap">
     {
@@ -31,7 +31,10 @@
     <div class="start-card">
       <div class="start-top-row">
         <div class="start-badge">🌿 บอร์ดเกมสมุนไพร 3D</div>
-        <div class="points-pill" id="start-points-pill">💰 0 แต้ม</div>
+        <div class="start-top-right">
+          <div class="points-pill" id="start-points-pill">💰 0 แต้ม</div>
+          <button id="btn-start-settings" class="start-settings-btn" title="ตั้งค่าเพลงและคลิป YouTube ล่วงหน้า">⚙️ ตั้งค่า</button>
+        </div>
       </div>
 
       <!-- Left / Right wrapper helps landscape phones show full Start Screen without scrolling -->
@@ -104,6 +107,40 @@
             </div>
           </div>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== START SCREEN MEDIA SETTINGS MODAL ==================== -->
+  <section id="start-settings-modal" class="modal-overlay hidden">
+    <div class="modal-box pause-modal-box">
+      <div class="tutorial-top">
+        <span class="tutorial-step-pill">⚙️ ตั้งค่าเพลง & คลิป YouTube</span>
+        <button id="btn-close-start-settings" class="close-modal-btn">✕</button>
+      </div>
+      <p class="setup-sub">ใส่ลิงก์เพลงหรือคลิปที่อยากดูได้ตั้งแต่หน้าแรก เพลงจะเปลี่ยนทันที ส่วนคลิปจะเริ่มเล่นอัตโนมัติเมื่อเข้าสู่กระดาน!</p>
+
+      <div class="pause-section">
+        <h3>🎶 เพลงพื้นหลัง (YouTube)</h3>
+        <div class="yt-input-row">
+          <input id="start-yt-bgm-input" type="text" value="https://youtu.be/inmtIsvuLQ0?si=bxyqh-r0abdpqMBa" placeholder="วางลิงก์เพลง YouTube ที่นี่..." />
+          <button id="btn-start-apply-bgm" class="primary-btn">ใช้เพลงนี้</button>
+        </div>
+        <div id="start-bgm-feedback" class="settings-feedback hidden"></div>
+      </div>
+
+      <div class="pause-section">
+        <h3>📺 คลิป YouTube ข้างสนาม (เริ่มเล่นเมื่อเข้ากระดาน)</h3>
+        <div class="yt-input-row">
+          <input id="start-yt-arena-input" type="text" placeholder="วางลิงก์คลิป YouTube ที่อยากดูตอนเล่น..." />
+          <button id="btn-start-save-video" class="primary-btn">บันทึกคลิป</button>
+          <button id="btn-start-clear-video" class="secondary-btn">ล้างคลิป</button>
+        </div>
+        <div id="start-video-feedback" class="settings-feedback">ยังไม่ได้ตั้งค่าคลิปข้างสนาม (ใส่ลิงก์ได้ทุกเมื่อ)</div>
+      </div>
+
+      <div class="setup-actions">
+        <button id="btn-done-start-settings" class="primary-btn full-width">✓ เสร็จสิ้น</button>
       </div>
     </div>
   </section>
@@ -658,6 +695,6 @@
     </div>
   </div>
 
-  <script type="module" src="js/main.js?v=16"></script>
+  <script type="module" src="js/main.js?v=17"></script>
 </body>
 </html>

@@ -118,7 +118,9 @@ async function bootstrap() {
       onlineHubModal.classList.add('hidden');
       gameUIElements.forEach((el) => el.classList.remove('hidden'));
       gameScene.setMenuMode(false);
+      gameScene.handleResize();
       controller.startOnlineAsGuest(payload);
+      launchPendingArenaVideoIfSet();
     },
     onRemoteAction: (msg) => controller?.handleRemoteAction(msg),
     onPlayerDisconnected: (name) => {
@@ -196,6 +198,7 @@ async function bootstrap() {
     document.body.classList.add('in-menu');
     document.body.classList.remove('phase-build');
     startScreen.classList.remove('hidden');
+    document.getElementById('start-settings-modal')?.classList.add('hidden');
     soloModal.classList.add('hidden');
     onlineHubModal.classList.add('hidden');
     customizerModal.classList.add('hidden');
@@ -204,6 +207,8 @@ async function bootstrap() {
     document.getElementById('win-modal').classList.add('hidden');
     tooltip.classList.add('hidden');
     gameUIElements.forEach((el) => el.classList.add('hidden'));
+    // Hide board video while on Start Screen (keep queued link ready for next match!)
+    if (typeof hideArenaVideoForMenu === 'function') hideArenaVideoForMenu();
     gameScene.setMenuMode(true);
     gameScene.hideLandingRing();
     dice3D.hideImmediately();
@@ -227,6 +232,7 @@ async function bootstrap() {
     gameScene.setMenuMode(false);
     gameScene.handleResize();
     controller.startNewGame(config);
+    launchPendingArenaVideoIfSet();
   }
 
   // ==================== SOLO VS AI MODAL ====================
@@ -415,7 +421,9 @@ async function bootstrap() {
     onlineHubModal.classList.add('hidden');
     gameUIElements.forEach((el) => el.classList.remove('hidden'));
     gameScene.setMenuMode(false);
+    gameScene.handleResize();
     controller.startOnlineAsHost(names, onlineTiles);
+    launchPendingArenaVideoIfSet();
   });
 
   // ==================== 3D CHARACTER CUSTOMIZER (+ OWNED SKIN WARDROBE: EQUIP & UNEQUIP!) ====================
@@ -761,7 +769,9 @@ async function bootstrap() {
     startScreen.classList.add('hidden');
     gameUIElements.forEach((el) => el.classList.remove('hidden'));
     gameScene.setMenuMode(false);
+    gameScene.handleResize();
     controller.startInteractiveTutorial();
+    launchPendingArenaVideoIfSet();
   });
 
   document.getElementById('btn-exit-tutorial').addEventListener('click', () => {
@@ -866,28 +876,133 @@ async function bootstrap() {
   document.getElementById('start-sfx-down').addEventListener('click', () => applySfxVolume(Math.round(soundFX.volume * 100) - 10));
   document.getElementById('start-sfx-up').addEventListener('click', () => applySfxVolume(Math.round(soundFX.volume * 100) + 10));
 
-  // Change YouTube BGM Link
+  // Change YouTube BGM Link (synced between Start Screen Settings & Pause Menu!)
   const ytBgmInput = document.getElementById('yt-bgm-input');
-  document.getElementById('btn-apply-bgm').addEventListener('click', () => {
-    const res = youtubePlayer.changeBGMUrl(ytBgmInput.value);
+  const startYtBgmInput = document.getElementById('start-yt-bgm-input');
+  const startBgmFeedback = document.getElementById('start-bgm-feedback');
+
+  function applyBgmLinkFrom(rawUrl, fromStartScreen = false) {
+    const res = youtubePlayer.changeBGMUrl(rawUrl);
     if (res.ok) {
       soundFX.playGood();
-      btnMusic.innerHTML = '<span id="music-icon">🎵</span> เพลงเปิด';
-      btnMusic.classList.add('active');
-      controller.showCenterAlert('🎶 เปลี่ยนเพลง YouTube เรียบร้อย!', 'กำลังเล่นเพลงจากลิงก์ที่คุณเลือก', true, 2200);
+      if (ytBgmInput) ytBgmInput.value = rawUrl;
+      if (startYtBgmInput) startYtBgmInput.value = rawUrl;
+      syncMusicUI(youtubePlayer.bgmVolume, true);
+      if (fromStartScreen && startBgmFeedback) {
+        startBgmFeedback.textContent = '✓ เปลี่ยนเพลงพื้นหลัง YouTube เรียบร้อยแล้ว กำลังเล่น!';
+        startBgmFeedback.className = 'settings-feedback ok';
+      } else {
+        controller.showCenterAlert('🎶 เปลี่ยนเพลง YouTube เรียบร้อย!', 'กำลังเล่นเพลงจากลิงก์ที่คุณเลือก', true, 2200);
+      }
     } else {
       soundFX.playError();
-      controller.showCenterAlert('ลิงก์เพลงไม่ถูกต้อง', res.msg, false, 2000);
+      if (fromStartScreen && startBgmFeedback) {
+        startBgmFeedback.textContent = `⚠️ ${res.msg}`;
+        startBgmFeedback.className = 'settings-feedback err';
+      } else {
+        controller.showCenterAlert('ลิงก์เพลงไม่ถูกต้อง', res.msg, false, 2000);
+      }
     }
+  }
+
+  document.getElementById('btn-apply-bgm').addEventListener('click', () => {
+    applyBgmLinkFrom(ytBgmInput.value, false);
+  });
+  document.getElementById('btn-start-apply-bgm')?.addEventListener('click', () => {
+    applyBgmLinkFrom(startYtBgmInput.value, true);
   });
 
-  // Optional Board Arena YouTube Cinema Video (GPU-safe transform positioning for Chrome Mobile — ZERO ghost box!)
+  // Optional Board Arena YouTube Cinema Video (can be queued on Start Screen to auto-start on board, OR opened via Pause menu!)
   const ytArenaInput = document.getElementById('yt-arena-input');
+  const startYtArenaInput = document.getElementById('start-yt-arena-input');
+  const startVideoFeedback = document.getElementById('start-video-feedback');
+  const btnStartSettings = document.getElementById('btn-start-settings');
+  const startSettingsModal = document.getElementById('start-settings-modal');
+
   const arenaVideoPanel = document.getElementById('arena-video-panel');
   const arenaVideoHeader = document.getElementById('arena-video-header');
   const arenaVideoIframe = document.getElementById('arena-video-iframe');
   const arenaVideoFrameWrap = document.getElementById('arena-video-frame-wrap');
   const arenaVideoResizeHandle = document.getElementById('arena-video-resize-handle');
+
+  let pendingArenaEmbedUrl = null;
+
+  function syncStartSettingsBadge() {
+    if (!btnStartSettings) return;
+    const hasVid = Boolean(pendingArenaEmbedUrl);
+    btnStartSettings.classList.toggle('has-video', hasVid);
+    btnStartSettings.textContent = hasVid ? '⚙️ ตั้งค่า ✓' : '⚙️ ตั้งค่า';
+  }
+
+  function openStartSettings() {
+    soundFX.playButtonClick();
+    if (startYtBgmInput && ytBgmInput) startYtBgmInput.value = ytBgmInput.value;
+    if (startYtArenaInput && ytArenaInput && ytArenaInput.value) startYtArenaInput.value = ytArenaInput.value;
+    if (startBgmFeedback) startBgmFeedback.className = 'settings-feedback hidden';
+    startSettingsModal?.classList.remove('hidden');
+  }
+
+  function closeStartSettings() {
+    soundFX.playButtonClick();
+    startSettingsModal?.classList.add('hidden');
+  }
+
+  btnStartSettings?.addEventListener('click', openStartSettings);
+  document.getElementById('btn-close-start-settings')?.addEventListener('click', closeStartSettings);
+  document.getElementById('btn-done-start-settings')?.addEventListener('click', closeStartSettings);
+  startSettingsModal?.addEventListener('click', (e) => {
+    if (e.target === startSettingsModal) closeStartSettings();
+  });
+
+  document.getElementById('btn-start-save-video')?.addEventListener('click', () => {
+    const raw = startYtArenaInput?.value?.trim() || '';
+    const embedUrl = youtubePlayer.buildArenaEmbedUrl(raw);
+    if (!embedUrl) {
+      soundFX.playError();
+      if (startVideoFeedback) {
+        startVideoFeedback.textContent = '⚠️ ลิงก์คลิปไม่ถูกต้อง กรุณาวางลิงก์ YouTube เช่น https://youtu.be/...';
+        startVideoFeedback.className = 'settings-feedback err';
+      }
+      return;
+    }
+    soundFX.playGood();
+    pendingArenaEmbedUrl = embedUrl;
+    if (ytArenaInput) ytArenaInput.value = raw;
+    if (startVideoFeedback) {
+      startVideoFeedback.textContent = '✓ บันทึกคลิปเรียบร้อย! คลิปจะเปิดเล่นอัตโนมัติทันทีเมื่อคุณเข้าสู่กระดาน';
+      startVideoFeedback.className = 'settings-feedback ok';
+    }
+    syncStartSettingsBadge();
+  });
+
+  document.getElementById('btn-start-clear-video')?.addEventListener('click', () => {
+    soundFX.playButtonClick();
+    pendingArenaEmbedUrl = null;
+    if (startYtArenaInput) startYtArenaInput.value = '';
+    if (ytArenaInput) ytArenaInput.value = '';
+    if (startVideoFeedback) {
+      startVideoFeedback.textContent = 'ล้างคลิปแล้ว (ยังไม่ได้ตั้งค่าคลิปข้างสนาม)';
+      startVideoFeedback.className = 'settings-feedback';
+    }
+    syncStartSettingsBadge();
+  });
+
+  function hideArenaVideoForMenu() {
+    stopVidInteraction();
+    arenaVideoIframe.src = '';
+    arenaVideoPanel.classList.add('hidden');
+    arenaVidInitialized = false;
+  }
+
+  function launchPendingArenaVideoIfSet() {
+    if (!pendingArenaEmbedUrl) return;
+    arenaVideoIframe.src = pendingArenaEmbedUrl;
+    arenaVideoFrameWrap.classList.remove('hidden');
+    document.getElementById('btn-min-arena-video').textContent = '▾';
+    arenaVideoPanel.classList.remove('hidden', 'interacting');
+    arenaVidWidth = window.innerWidth < 820 ? Math.min(250, Math.round(window.innerWidth * 0.68)) : 340;
+    clampArenaVideoPosition(true);
+  }
 
   let arenaVidWidth = window.innerWidth < 820 ? Math.min(250, Math.round(window.innerWidth * 0.68)) : 340;
   let arenaVidX = 12;
@@ -1027,6 +1142,9 @@ async function bootstrap() {
       return;
     }
     soundFX.playGood();
+    pendingArenaEmbedUrl = embedUrl;
+    if (startYtArenaInput) startYtArenaInput.value = ytArenaInput.value;
+    syncStartSettingsBadge();
     arenaVideoIframe.src = embedUrl;
     arenaVideoFrameWrap.classList.remove('hidden');
     document.getElementById('btn-min-arena-video').textContent = '▾';
@@ -1040,6 +1158,14 @@ async function bootstrap() {
   const closeArenaVideo = () => {
     soundFX.playButtonClick();
     stopVidInteraction();
+    pendingArenaEmbedUrl = null;
+    if (startYtArenaInput) startYtArenaInput.value = '';
+    if (ytArenaInput) ytArenaInput.value = '';
+    if (startVideoFeedback) {
+      startVideoFeedback.textContent = 'ยังไม่ได้ตั้งค่าคลิปข้างสนาม (ใส่ลิงก์ได้ทุกเมื่อ)';
+      startVideoFeedback.className = 'settings-feedback';
+    }
+    syncStartSettingsBadge();
     arenaVideoIframe.src = '';
     arenaVideoPanel.classList.add('hidden');
     arenaVidInitialized = false;
