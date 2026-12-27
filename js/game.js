@@ -1920,15 +1920,19 @@ export class GameController {
       )
       .join('');
 
-    // Deposit human player's points into persistent localStorage Bank for Skin Shop!
-    const myPlayer = this.online?.active && this.online.mySeat >= 0
-      ? this.players[this.online.mySeat]
-      : this.players[0];
-    const earned = myPlayer ? myPlayer.score : 0;
-    if (earned > 0) {
-      profileManager.addPoints(earned);
+    // Deposit human player's points into persistent localStorage Bank for Skin Shop (NEVER in Tutorial mode!)
+    if (this.gameMode === 'tutorial') {
+      this.dom.winBankMsg.textContent = `🎓 โหมดฝึกสอนไม่สะสมแต้มซื้อสกิน • เล่นโหมด Solo หรือ Online เพื่อเก็บแต้มปลดล็อกสกินได้เลย! (แต้มสะสมปัจจุบัน: ${profileManager.data.points} แต้ม)`;
+    } else {
+      const myPlayer = this.online?.active && this.online.mySeat >= 0
+        ? this.players[this.online.mySeat]
+        : this.players[0];
+      const earned = myPlayer ? myPlayer.score : 0;
+      if (earned > 0) {
+        profileManager.addPoints(earned);
+      }
+      this.dom.winBankMsg.textContent = `💰 สะสมเข้ากระเป๋า +${earned} แต้ม • แต้มสะสมทั้งหมดของคุณ: ${profileManager.data.points} แต้ม (ใช้ปลดล็อกสกินได้ที่หน้าแรก!)`;
     }
-    this.dom.winBankMsg.textContent = `💰 สะสมเข้ากระเป๋า +${earned} แต้ม • แต้มสะสมทั้งหมดของคุณ: ${profileManager.data.points} แต้ม (ใช้ปลดล็อกสกินได้ที่หน้าแรก!)`;
     this.dom.winModal.classList.remove('hidden');
   }
 
